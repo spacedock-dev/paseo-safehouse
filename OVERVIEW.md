@@ -110,7 +110,7 @@ Keep **Allow Paseo daemon access** Off for wrapped agents. Paseo's host terminal
 While the setting is Off, Safehouse does not wrap these providers.
 On Paseo 0.16 and later, the Safehouse choice in the composer shows Off, and On is not available.
 Its tooltip shows "Safehouse unavailable for" the provider and the reason before you send.
-In the narrow layout, the Safehouse row in the Features sheet shows the same text and Off.
+In the narrow layout, the Safehouse row in the composer's sheet shows the same text and Off.
 The agent then starts without Safehouse.
 Other callers, such as the Paseo 0.15 workspace header, get a creation error. On a host with the launch wrapper, the error names the setting.
 On a host without the launch wrapper, such as Paseo 0.17.1, Safehouse cannot run these providers, and the composer shows that reason.

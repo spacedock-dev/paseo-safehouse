@@ -81,7 +81,7 @@ On a host with the launch wrapper and without the plugin requirement, with **Exp
 
 On a Paseo 0.16 or later host without the launch wrapper, for example Paseo 0.17.1:
 1. An Antigravity draft at about 1200 px shows a disabled Off control inline in the composer row. Its tooltip reads "Safehouse unavailable for antigravity · this Paseo host cannot wrap it".
-2. In the narrow-layout Features sheet, the Safehouse row shows that text, truncated if needed, and Off inside the row.
+2. In the narrow layout, the Safehouse row in the composer's sheet shows that text, truncated if needed, and Off inside the row.
 3. The draft sends without a creation error. Switching the draft to Claude shows On, and the Claude agent runs in Safehouse.
 4. The panel shows "This setting needs a Paseo version with the launch wrapper." and no **Turn on experimental wrap** button.
 
