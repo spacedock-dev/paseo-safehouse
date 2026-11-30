@@ -18,6 +18,7 @@ import {
   resolvePolicy,
   run,
   savePolicy,
+  type ResolvedPolicy,
 } from "../server/policy";
 import {
   routeCreation,
@@ -715,18 +716,27 @@ test("git access matches Safehouse's worktree detection and follows only links t
   for (const dir of [path.join(wt, "sub"), outside]) assert.deepEqual(await access(dir), none);
   // The digest covers the git access, and the snapshot writes it after the workspace grant.
   const before = await resolvePolicy("", wt, []);
-  const snapshot = await prepareSnapshot(root, before);
-  assert.equal(await fs.readFile(path.join(snapshot, ".safehouse"), "utf8"), [
-    `add-dirs=${wt}`, `add-dirs=${common}`, `add-dirs-ro=${main}`, `add-dirs-ro=${rel}`, `add-dirs-ro=${sibling}`,
-    `append-profile=${path.join(snapshot, "workspace.sb")}`, ""].join("\n"));
+  // By default the snapshot is the 0.5.1 one, byte for byte. Protect shared git settings makes the common dir read-only.
+  const files = async (snapshot: string) => Promise.all([".safehouse", "workspace.sb"].map(async (name) =>
+    (await fs.readFile(path.join(snapshot, name), "utf8")).replaceAll(snapshot, "<snapshot>")));
+  const released = (cwd: string, ...grants: string[]) => [[`add-dirs=${cwd}`, ...grants, "append-profile=<snapshot>/workspace.sb", ""].join("\n"),
+    `; Fixed restrictions after workspace profiles.\n(deny file-write* (subpath ${JSON.stringify(path.join(cwd, ".safehouse"))}))\n`];
+  const protect = (policy: ResolvedPolicy) => ({ ...policy, git: { ...policy.git, protect: true } }) as ResolvedPolicy;
+  const others = [`add-dirs-ro=${main}`, `add-dirs-ro=${rel}`, `add-dirs-ro=${sibling}`];
+  assert.deepEqual(await files(await prepareSnapshot(root, before)), released(wt, `add-dirs=${common}`, ...others));
+  assert.deepEqual(await files(await prepareSnapshot(root, protect(before))), released(wt, `add-dirs-ro=${common}`, ...others));
+  // A workspace that is not a linked worktree gets the 0.5.1 files whether or not the protection is set.
+  const ordinary = path.join(base, "ordinary");
+  await fs.mkdir(ordinary);
+  await git(ordinary, "init", "-q", "-b", "main");
+  for (const [cwd, grants] of [[ordinary, []], [main, [`add-dirs-ro=${rel}`, `add-dirs-ro=${sibling}`, `add-dirs-ro=${wt}`]], [outside, []]] as const) {
+    const policy = await resolvePolicy("", cwd, []);
+    for (const variant of [policy, protect(policy)]) assert.deepEqual(await files(await prepareSnapshot(root, variant)), released(cwd, ...grants), cwd);
+  }
   await git(main, "worktree", "add", "-q", "--detach", late);
   const after = await resolvePolicy("", wt, []);
   assert.notEqual(after.digest, before.digest);
   assert.ok(after.git.worktrees.includes(late));
-  // A workspace outside any repository keeps the same snapshot lines.
-  const plain = await prepareSnapshot(root, await resolvePolicy("", outside, []));
-  assert.equal(await fs.readFile(path.join(plain, ".safehouse"), "utf8"),
-    `add-dirs=${outside}\nappend-profile=${path.join(plain, "workspace.sb")}\n`);
   // A moved worktree's admin dir still names the old path, so it gets no access until git repairs the link.
   await fs.rename(sibling, moved);
   assert.deepEqual(await access(moved), none);

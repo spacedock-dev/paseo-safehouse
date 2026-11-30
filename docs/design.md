@@ -71,7 +71,7 @@ Policy preparation alone does not prove that a process entered the sandbox.
 The initial implementation reports a prepared policy until runtime evidence supports a stronger status.
 
 On Paseo 0.16, an existing Safehouse agent shows one Lock action inside its composer.
-Its accessible label distinguishes prepared, changed, missing launch records, and unavailable current policy.
+Its accessible label distinguishes prepared, changed, missing launch records, and unavailable current policy. A session in a protected git worktree adds ` · git read-only`.
 The action opens the agent's workspace panel through an explicit workspace ID, regardless of focus.
 Older hosts retain the pill above the composer.
 
@@ -335,10 +335,24 @@ Safehouse grants git access only to a workdir that is a worktree root, and the s
 The snapshot writes the grants after the user's grants, so the fixed restrictions still win:
 
 - A linked worktree gets `add-dirs=<common dir>`, such as `<main>/.git`. This covers every branch's refs, the object store, every worktree's index, and `.git/config` and `.git/hooks`, which a later unsandboxed git command in another checkout uses. An ordinary repository workspace already holds the same files.
+  With **Protect shared git settings** On for the repository, the line is `add-dirs-ro=<common dir>` instead, and nothing else in the snapshot changes. Git reads work; every git write fails, because each one needs a lock or file in the common dir. No partial write rule is safe: while any path in the common dir is writable, the agent can place a symbolic link there, by a `renamex_np(RENAME_SWAP)` or by moving in a folder that holds one, and a later unsandboxed git command writes agent text through it, for example into a hook. A `.safehouse` or account grant that covers the common dir still makes it writable.
 - The main checkout and the other linked worktrees get `add-dirs-ro`, which includes their untracked files. A main checkout workspace gets only these read-only grants.
 
 Each link must point back, so files a sandboxed process can write cannot aim a later launch at another folder: the active admin dir is `<common>/worktrees/<id>`, and the common dir holds a `HEAD` file and `objects` and `refs` folders; that admin dir's `gitdir` names `<workspace>/.git`; and a listed worktree's `.git` names its admin dir. A worktree moved without `git worktree repair` fails the second check and gets no git access, though git and Safehouse accept it.
 Detection reads only regular files under 4 KB, follows no `.git` link, and never runs git. It omits Safehouse's git-command fallbacks for other layouts and any path a configuration value cannot express. A worktree added later reaches only later launches. The grants appear in the snapshot's `.safehouse` and in Safehouse's `--explain` output, not in the panel's list.
+
+### Protect shared git settings
+
+The panel's **Git worktree** section appears only when status reports a git common dir for the workspace, that is, in a linked worktree.
+The choice is per repository, so every linked worktree of a repository, including each new Paseo worktree workspace, shares it.
+It is stored in `safehouse/repos/<canonical-common-dir-hash>.protect-shared-git.json` as `{commonDir, enabled}`, written atomically.
+A missing record means Off, which keeps the 0.5.1 write grant and digest.
+The reader accepts only a regular file of at most 4 KB whose `commonDir` matches and whose `enabled` is a boolean. Any other file is invalid; an invalid record protects, and status reports `protectSharedGit: null` so the panel asks for a new choice.
+The state folder is denied to the sandbox, so an agent cannot change the choice.
+
+The opening reads the choice only when detection finds a common dir. The preparation digest adds `protectSharedGit: true` only for a protected linked worktree, so every other workspace keeps the 0.5.1 digest, and an agent prepared under the other choice shows **Changed / Reload required**.
+The receipt and status record `protectSharedGit` for a linked worktree session, and the session label then ends with ` · git read-only`.
+Running processes keep their prepared access until reload.
 
 ### Workspace daemon access
 

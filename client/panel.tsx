@@ -12,6 +12,7 @@ import {
   routingRpc,
   daemonAccessRpc,
   experimentalWrapRpc,
+  protectSharedGitRpc,
   setupRpc,
   previewRpc,
   saveRpc,
@@ -40,7 +41,8 @@ export function SafehousePanel({
   theme,
   layout,
 }: PluginWorkspacePanelProps) {
-  const saveDaemonAccess = useRpc(daemonAccessRpc), setRouting = useRpc(routingRpc), setExperimentalWrap = useRpc(experimentalWrapRpc);
+  const saveDaemonAccess = useRpc(daemonAccessRpc), setRouting = useRpc(routingRpc), setExperimentalWrap = useRpc(experimentalWrapRpc),
+    setProtectSharedGit = useRpc(protectSharedGitRpc);
   const [accessDraft, setAccessDraft] = useState(false),
     [accessDirty, setAccessDirty] = useState(false),
     [accessRevision, setAccessRevision] = useState("");
@@ -252,6 +254,21 @@ export function SafehousePanel({
               </View>
             ))}
           </View>
+          {data.gitCommonDir ? <View style={{ gap: 8 }}>
+            <Text style={{ ...text, fontWeight: "500" }}>Git worktree</Text>
+            <Text selectable style={muted}>This workspace is a linked git worktree. All checkouts of this repository share the git folder {data.gitCommonDir}. That folder holds the git settings and hooks for every checkout.</Text>
+            <Text style={muted}>Protect shared git settings: {data.protectSharedGit === null ? "the saved choice is unreadable or invalid, so protection applies. Choose again." : data.protectSharedGit ? "On." : "Off."} The choice applies to every worktree of this repository, for new Safehouse agents and reloaded agents.</Text>
+            <Text style={text}>With Off, agents can commit, switch branches and fetch. Code that an agent puts in the shared git hooks or settings runs in later git commands outside Safehouse, in this checkout and in the other checkouts of this repository. An ordinary repository checkout has the same exposure, because its .git folder is inside the workspace.</Text>
+            <Text style={muted}>With On, the shared git folder is read-only. Agents can read history, status and diffs. Git commands that write, such as git add, git commit, git switch, git stash, git fetch and git tag, fail with "Operation not permitted". Run these commands outside Safehouse.</Text>
+            {[true, false].filter((enabled) => data.protectSharedGit !== enabled).map((enabled) => (
+              <View key={String(enabled)}>
+                {button(enabled ? "Protect shared git settings" : "Allow shared git writes", () => void action(async () => {
+                  await setProtectSharedGit({ workspaceId, enabled });
+                  setMessage("Saved for every worktree of this repository. Reload an existing Safehouse agent to apply this change.");
+                }))}
+              </View>
+            ))}
+          </View> : null}
           <View style={{ gap: 8 }}>
             <Pressable accessibilityRole="checkbox" accessibilityLabel="Allow Paseo daemon access"
               accessibilityState={{ checked: accessDraft }} disabled={busy}
@@ -494,6 +511,7 @@ export function SafehousePanel({
                           : "No policy preparation record"}
                         {` · daemon access ${agent.daemonAccess === null ? "unknown" : agent.daemonAccess ? "On" : "Off"}`}
                         {agent.paseoAccess === "daemon" ? " · daemon access for this agent" : ""}
+                        {agent.protectSharedGit ? " · git read-only" : ""}
                         {!data.policyValid ? " · current policy unavailable" : agent.changed ? " · Changed / Reload required" : ""}
                       </Text>
                       {button(

@@ -64,6 +64,36 @@ Reload applies the saved policy and preserves the conversation and provider.
 Running agents keep their prepared access until replacement.
 Invalid policies block a launch. The plugin does not retry outside Safehouse.
 
+## Git worktrees
+
+A workspace can be a linked git worktree, made by `git worktree add` or by Paseo's worktree workspaces.
+All checkouts of a repository share one git folder, such as `<main checkout>/.git`.
+That folder holds the git settings and hooks for every checkout.
+
+By default, a Safehouse agent in a linked worktree can write this folder, so it can commit, switch branches and fetch.
+This has a risk. Code that an agent puts in the shared git hooks or settings runs in later git commands outside Safehouse, in this checkout and in the other checkouts of the repository.
+An ordinary repository checkout has the same exposure, because its `.git` folder is inside the workspace.
+
+To make the shared git folder read-only:
+
+1. Open the **Safehouse** panel.
+2. Read the text under **Git worktree**.
+3. Select **Protect shared git settings**.
+4. Reload the Safehouse agent.
+
+The choice applies to every worktree of the repository, including new Paseo worktree workspaces.
+With protection On, the agent can run `git status`, `git log` and `git diff`.
+Git commands that write fail with "Operation not permitted", for example `git add`, `git commit`, `git switch`, `git stash`, `git fetch` and `git tag`.
+`git push` sends commits but cannot update the local copy of the remote branch.
+Run these commands outside Safehouse.
+The lock status of a protected agent ends with "git read-only".
+**Allow shared git writes** turns protection Off after reload.
+If the saved choice is unreadable or invalid, protection stays On until you select a button again.
+
+A `.safehouse` grant that includes the shared git folder makes it writable again.
+
+Safehouse denies the Paseo home folder to sandboxed sessions. A worktree that Paseo creates in its default location, inside that folder, does not work with Safehouse. To use Paseo worktrees, set the worktree root outside the Paseo home.
+
 ## External tools and daemon access
 
 External MCP services have their own permissions.

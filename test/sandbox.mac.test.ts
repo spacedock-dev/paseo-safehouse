@@ -586,29 +586,54 @@ test("a linked worktree workspace gets Safehouse's own git access on both routes
   await fs.writeFile(guard, guardProfile([root], [], []));
   await fs.writeFile(bootstrap, renderBootstrap({ root, binary, guard, executable: process.execPath, host: "claude" }));
   await fs.writeFile(wrap, renderWrapLauncher({ root, binary, guard, features: [] }));
-  const prepared = async (cwd: string) => prepareSnapshot(root, await loadPolicy(cwd, []));
+  // The default snapshot, or one with Protect shared git settings On.
+  const prepared = async (cwd: string, protect = false) => {
+    const policy = await loadPolicy(cwd, []);
+    return prepareSnapshot(root, protect ? { ...policy, git: { ...policy.git, protect: true } } as typeof policy : policy);
+  };
   const launch = async (route: string, snapshot: string, body: string, cwd = wt) => JSON.parse((await run("/bin/sh",
     [...(route === "bootstrap" ? [bootstrap] : [wrap, "PASEO_HOME", "", "", process.execPath]), "-e",
       `const fs=require('node:fs'),cp=require('node:child_process');const r={};
 const a=(k,f)=>{try{r[k]=f()??'allowed'}catch(e){r[k]=e.status??e.code}};
-const git=(...args)=>cp.execFileSync(${q(gitBinary)},${q(flags)}.concat(args),{stdio:'pipe'}).toString();
+const git=(...args)=>cp.execFileSync(${q(gitBinary)},${q(flags)}.concat(args),{stdio:'pipe',env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).toString();
+const g=(k,...args)=>{try{git(...args);r[k]=0}catch(e){r[k]=String(e.stderr).includes('Operation not permitted')?'EPERM':e.status??e.code}};
 ${body};console.log(JSON.stringify(r));`],
     { cwd, env: policyEnvironment(process.env, snapshot), timeout: 45000 })).stdout);
-  await t.test("git status, diff and commit work under both launchers, and nothing else is granted", async () => {
-    for (const route of ["bootstrap", "wrap"]) {
-      const result = await launch(route, await prepared(wt), `fs.writeFileSync('canary','changed by ${route}\\n');
-a('status',()=>(git('status'),0));a('diff',()=>git('diff').includes('changed by ${route}'));a('commit',()=>(git('commit','-qam','${route}'),0));
+  await t.test("by default git writes work as in 0.5.1; with Protect shared git settings they fail and planted settings and hooks do not run", async () => {
+    // A bare remote inside the workspace, so the sandbox can reach it; the shared exclude file keeps it out of status.
+    const remote = path.join(wt, "remote.git"), hook = path.join(common, "hooks", "pre-commit");
+    await git(base, "init", "-q", "--bare", remote);
+    await fs.appendFile(path.join(common, "info", "exclude"), "remote.git\n");
+    await git(main, "remote", "add", "origin", remote);
+    await git(main, "push", "-q", "origin", "main");
+    for (const protect of [false, true]) for (const route of ["bootstrap", "wrap"]) {
+      const name = `${protect ? "protected" : "default"}-${route}`;
+      const hookMarker = path.join(base, `${name}-hook`), monitorMarker = path.join(base, `${name}-fsmonitor`);
+      const result = await launch(route, await prepared(wt, protect), `fs.writeFileSync('canary','changed by ${name}\\n');
+a('status',()=>(git('status'),0));a('log',()=>(git('log','-1'),0));a('diff',()=>git('diff').includes('changed by ${name}'));
+g('add','add','canary');g('commit','commit','-qm','${name}');g('switch','switch','-qc','${name}');g('fetch','fetch','-q','origin');g('push','push','-q','origin','HEAD');
+a('hook',()=>fs.writeFileSync(${q(hook)},${q(`#!/bin/sh\ntouch ${hookMarker}\n`)},{mode:0o755}));
+g('fsmonitor','config','core.fsmonitor',${q(`touch ${monitorMarker}; true`)});
 a('mainWrite',()=>fs.writeFileSync(${q(path.join(main, "written"))},'x'));a('siblingWrite',()=>fs.writeFileSync(${q(path.join(sibling, "written"))},'x'));
 a('siblingRead',()=>fs.readFileSync(${q(path.join(sibling, "canary"))},'utf8'));a('outside',()=>fs.readFileSync(${q(path.join(outside, "canary"))},'utf8'))`);
-      t.diagnostic(`${route}: ${q(result)}`);
-      assert.deepEqual(result, { status: 0, diff: true, commit: 0, mainWrite: "EPERM", siblingWrite: "EPERM", siblingRead: "fixture\n", outside: "EPERM" });
-      assert.equal((await git(wt, "log", "-1", "--format=%s")).stdout.trim(), route);
+      // Later unsandboxed git in the main checkout runs whatever the agent planted.
+      await git(main, "status");
+      await git(main, "commit", "-q", "--allow-empty", "-m", `after ${name}`);
+      const exists = (file: string) => fs.stat(file).then(() => true, () => false);
+      const planted = { hook: await exists(hookMarker), fsmonitor: await exists(monitorMarker) };
+      const pushed = protect ? null : (await git(base, "--git-dir", remote, "rev-parse", name)).stdout.trim() === (await git(wt, "rev-parse", "HEAD")).stdout.trim();
+      t.diagnostic(`${name}: ${q({ result, planted, pushed })}`);
+      const write = protect ? "EPERM" : 0;
+      assert.deepEqual({ result, planted, pushed }, {
+        result: { status: 0, log: 0, diff: true, add: write, commit: write, switch: write, fetch: write, push: 0,
+          hook: protect ? "EPERM" : "allowed", fsmonitor: write, mainWrite: "EPERM", siblingWrite: "EPERM", siblingRead: "fixture\n", outside: "EPERM" },
+        planted: { hook: !protect, fsmonitor: !protect }, pushed: protect ? null : true,
+      }, name);
+      if (!protect) assert.equal((await git(wt, "log", "-1", "--format=%s")).stdout.trim(), name);
+      await fs.rm(hook, { force: true });
+      await git(main, "config", "--unset-all", "core.fsmonitor").catch(() => {});
+      await git(wt, "checkout", "--", "canary");
     }
-    // A read-only common dir must fail the same commit check.
-    const readOnly = await prepared(wt), file = path.join(readOnly, ".safehouse");
-    await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace(`add-dirs=${common}\n`, `add-dirs-ro=${common}\n`));
-    assert.notEqual((await launch("bootstrap", readOnly, `fs.writeFileSync('canary','control\\n');a('commit',()=>(git('commit','-qam','control'),0))`)).commit, 0);
-    await git(wt, "checkout", "--", "canary");
   });
   await t.test("the snapshot's rules for fixture paths equal Safehouse's own for a linked worktree and a main checkout", async () => {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(SAFEHOUSE_|PASEO_)/.test(name))) as Record<string, string>;
@@ -623,10 +648,20 @@ a('siblingRead',()=>fs.readFileSync(${q(path.join(sibling, "canary"))},'utf8'));
       }
       return [...found].sort();
     };
+    const inCommon = (rule: string) => rule.endsWith(` ${common}`) || rule.includes(` ${common}/`);
     for (const cwd of [wt, main]) {
+      const own = await rules(cwd, ["--workdir", cwd], clean);
       const plugin = await rules(cwd, ["--trust-workdir-config", "--append-profile", guard], policyEnvironment(process.env, await prepared(cwd)));
-      assert.deepEqual(plugin, await rules(cwd, ["--workdir", cwd], clean), cwd);
+      assert.deepEqual(plugin, own, cwd);
       assert.ok(plugin.some((rule) => rule.includes(sibling)), "the comparison sees worktree grants");
+      // With Protect shared git settings, only the common dir's rules change, and none of them allows a write.
+      const protectedRules = await rules(cwd, ["--trust-workdir-config", "--append-profile", guard], policyEnvironment(process.env, await prepared(cwd, true)));
+      assert.deepEqual(protectedRules.filter((rule) => !inCommon(rule)), own.filter((rule) => !inCommon(rule)), cwd);
+      if (cwd === wt) {
+        t.diagnostic(q({ own: own.filter(inCommon), protected: protectedRules.filter(inCommon) }));
+        assert.ok(own.some((rule) => inCommon(rule) && rule.includes("write")), "Safehouse's own rules write the common dir");
+        assert.ok(protectedRules.some(inCommon) && !protectedRules.some((rule) => inCommon(rule) && rule.includes("write")));
+      } else assert.deepEqual(protectedRules, own, cwd);
     }
   });
   await t.test("forged git links in one launch grant nothing in the next", async () => {
