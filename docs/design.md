@@ -204,7 +204,7 @@ On Paseo 0.16 and later, the draft composer reads this map from `safehouse.avail
 `draftPlan` in `shared/contracts.ts` writes Off for a draft whose provider has a reason, with the key `paseo-safehouse.launch-unavailable` set to that provider.
 The key marks an Off that Safehouse wrote. When the draft moves to a provider without a reason, or the reason ends, `draftPlan` restores On and removes the key. A user's own Off has no key and is never changed.
 The host `Select` has no per-option disable, so the control shows Off, disabled, with the title `Safehouse unavailable for <provider> · <reason>`. The Off option description repeats it.
-The title is the inline tooltip and the row label in the Features sheet. The composer item renders the control alone, with no wrapper view or text beside it. The toolbar item is then as narrow as the control, and stays inline wherever an enabled On or Off would. A sheet row gets the full width, so a long title truncates and Off stays visible.
+The title is the inline tooltip and the row label in the composer's sheet. The composer item renders the control alone, with no wrapper view or text beside it. The toolbar item is then as narrow as the control, and stays inline wherever an enabled On or Off would. A sheet row gets the full width, so a long title truncates and Off stays visible.
 A rejected write shows the choice failure and is not retried until the provider, launch value or reason changes.
 The draft sends with Off and starts without Safehouse. The server ignores the key. The Paseo 0.15 header and other callers get the creation refusal.
 

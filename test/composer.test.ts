@@ -228,17 +228,22 @@ test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exc
       assert.deepEqual(panelCalls.map(([name]) => name), ["safehouse.set-workspace-routing", "safehouse.status"]);
       assert.equal(panelCalls[0][1].workspaceId, "workspace"); assert.equal(panelCalls[0][1].enabled, true);
       assert.equal(state[3].routingEnabled, true); assert.equal(state[8], "unsaved policy"); assert.equal(state[11], true);
-      // The experimental wrap button appears only on a host whose providers have the launch wrapper.
+      // Enabling requires the launch wrapper. A saved On setting can always be turned off.
       const texts = (node: any): string[] => !node ? [] : Array.isArray(node) ? node.flatMap(texts) : typeof node === "string" ? [node]
         : [...(node.props?.accessibilityLabel ? [node.props.accessibilityLabel] : []), ...texts(node.props?.children)];
-      const experimentalPanel = (launchWrapHost: boolean) => {
-        state = [false, false, "", { ...panelStatus, experimentalWrap: false, launchWrapHost }, "", "", "", false, "unsaved policy", "", "file", true]; stateIndex = 0;
+      const experimentalPanel = (launchWrapHost: boolean, experimentalWrap = false) => {
+        state = [false, false, "", { ...panelStatus, experimentalWrap, launchWrapHost }, "", "", "", false, "unsaved policy", "", "file", true];
+        stateIndex = 0;
         return texts(panel.Component({ workspaceId: "workspace", theme: { colors: {} }, layout: { compact: false } })).join("");
       };
       const needsWrapper = "This setting needs a Paseo version with the launch wrapper.";
       assert.match(experimentalPanel(true), /Turn on experimental wrap/); assert.doesNotMatch(experimentalPanel(true), new RegExp(needsWrapper));
       assert.doesNotMatch(experimentalPanel(false), /Turn on experimental wrap/); assert.match(experimentalPanel(false), new RegExp(needsWrapper));
       assert.match(experimentalPanel(false), /Saved: Off\. Applies to new agents on this daemon/);
+
+      const savedOnWithoutWrapper = experimentalPanel(false, true);
+      assert.match(savedOnWithoutWrapper, /Turn off experimental wrap/, "saved On can be turned off without the launch wrapper");
+      assert.doesNotMatch(savedOnWithoutWrapper, /Turn on experimental wrap/);
     }
     if (mode === "rpc-failure") {
       rpcFails = false; intervals[0](); await new Promise(resolve => setImmediate(resolve));
