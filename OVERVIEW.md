@@ -88,8 +88,11 @@ Git commands that write fail with "Operation not permitted", for example `git ad
 Run these commands outside Safehouse.
 The lock status of a protected agent ends with "git read-only".
 **Allow shared git writes** turns protection Off after reload.
+If the saved choice is unreadable or invalid, protection stays On until you select a button again.
 
 A `.safehouse` grant that includes the shared git folder makes it writable again.
+
+Safehouse denies the Paseo home folder to sandboxed sessions. A worktree that Paseo creates in its default location, inside that folder, does not work with Safehouse. To use Paseo worktrees, set the worktree root outside the Paseo home.
 
 ## External tools and daemon access
 
