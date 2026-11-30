@@ -42,6 +42,14 @@ test("draftPlan forces Off for a provider with a reason and undoes only an Off t
   ] as const) assert.deepEqual(plan({ provider, metadata, owned, unavailable }), patch, `${provider} ${JSON.stringify(metadata)}`);
 });
 
+test("the session label ends with git read-only only for a session prepared with Protect shared git settings", () => {
+  const label = (protectSharedGit?: boolean | null, changed = false) =>
+    contracts.sessionLabel({ preparedAt: "now", changed, protectSharedGit } as Parameters<typeof contracts.sessionLabel>[0], true);
+  assert.equal(label(true), "Safehouse · policy prepared · git read-only");
+  assert.equal(label(true, true), "Safehouse · policy changed · git read-only");
+  for (const value of [false, null, undefined]) assert.equal(label(value), "Safehouse · policy prepared");
+});
+
 test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exclusive", {
   skip: !process.env.PASEO_RUNTIME_MODULES && "Set PASEO_RUNTIME_MODULES for actual Paseo compiler coverage",
 }, async () => {
@@ -184,6 +192,14 @@ test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exc
         ["now", false, false, "Safehouse · policy prepared; current policy unavailable"],
       ] as const) {
         statusResult = { policyValid, agents: [{ id: "existing", provider: "safehouse-pi", preparedAt, changed }] };
+        current = await poll(); assert.equal(label(current.tree), `${expected}. Open Safehouse details`); current.cancel();
+      }
+      // A linked worktree session prepared with Protect shared git settings says so; any other session does not.
+      for (const [protectSharedGit, changed, expected] of [
+        [true, false, "Safehouse · policy prepared · git read-only"], [true, true, "Safehouse · policy changed · git read-only"],
+        [false, false, "Safehouse · policy prepared"], [null, false, "Safehouse · policy prepared"],
+      ] as const) {
+        statusResult = { policyValid: true, agents: [{ id: "existing", provider: "safehouse-pi", preparedAt: "now", changed, protectSharedGit }] };
         current = await poll(); assert.equal(label(current.tree), `${expected}. Open Safehouse details`); current.cancel();
       }
       effects.length = 0; render(); const loseReady = effects[1]() as () => void; assert.equal(pillCount, 0);
