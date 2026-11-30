@@ -158,6 +158,11 @@ const gitRepo = async (dir: string) => (await gitIs(path.join(dir, "HEAD"), "isF
   (await gitIs(path.join(dir, "objects"), "isDirectory")) && (await gitIs(path.join(dir, "refs"), "isDirectory"));
 const expressible = (value: string) => { try { return !!policyPath(value); } catch { return false; } };
 /**
+ * Git access for a workspace. `protect` is set only by the Protect shared git settings choice; it is never part of
+ * the resolved policy digest, so a workspace without it keeps the 0.5.1 digest.
+ */
+export type GitAccess = { commonDir: string | null; worktrees: string[]; protect?: true };
+/**
  * Safehouse's own git access for a workspace that is a worktree root: read-write on a linked worktree's common dir,
  * read-only on the repository's other worktrees. Each link must point back, so files a sandboxed process can
  * write cannot aim a later launch at another folder:
@@ -165,8 +170,8 @@ const expressible = (value: string) => { try { return !!policyPath(value); } cat
  * 2. the admin dir's `gitdir` names `<cwd>/.git`;
  * 3. a listed worktree's own `.git` names its admin dir, and the main checkout's `.git` is the common dir.
  */
-export async function gitAccess(cwd: string): Promise<{ commonDir: string | null; worktrees: string[] }> {
-  const none = { commonDir: null, worktrees: [] };
+export async function gitAccess(cwd: string): Promise<GitAccess> {
+  const none: GitAccess = { commonDir: null, worktrees: [] };
   const marker = path.join((cwd = await fs.realpath(cwd).catch(() => cwd)), ".git");
   const stat = await fs.lstat(marker).catch(() => null);
   let common: string, commonDir: string | null = null;
@@ -293,7 +298,8 @@ export async function prepareSnapshot(root: string, policy: ResolvedPolicy, daem
       ...policy.readOnly.map((p) => `add-dirs-ro=${policyPath(p)}`),
       ...policy.readWrite.map((p) => `add-dirs=${policyPath(p)}`),
       // Safehouse's own worktree access, which it grants only to a workdir it detects itself.
-      ...(policy.git.commonDir ? [`add-dirs=${policyPath(policy.git.commonDir)}`] : []),
+      // Protect shared git settings makes the common dir read-only.
+      ...(policy.git.commonDir ? [`${policy.git.protect ? "add-dirs-ro" : "add-dirs"}=${policyPath(policy.git.commonDir)}`] : []),
       ...policy.git.worktrees.map((p) => `add-dirs-ro=${policyPath(p)}`),
     );
     lines.push(...policy.enable.map((f) => `enable=${f}`));

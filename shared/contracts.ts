@@ -33,6 +33,10 @@ export const statusRpc = defineRpc({
     daemonAccess: z.boolean(),
     daemonAccessRevision: z.string(),
     daemonHome: z.string(),
+    // The linked worktree's git common dir, or null for any other workspace.
+    gitCommonDir: z.string().nullable(),
+    // Protect shared git settings for that repository; null when its record is invalid, which protects.
+    protectSharedGit: z.boolean().nullable(),
     raw: z.string().nullable(),
     policySource: z.enum(["defaults", "file"]).nullable(),
     revision: z.string(),
@@ -54,6 +58,8 @@ export const statusRpc = defineRpc({
         changed: z.boolean(),
         daemonAccess: z.boolean().nullable(),
         paseoAccess: z.enum(paseoAccessValues).nullable(),
+        // From the receipt; null outside a linked worktree or for an older receipt.
+        protectSharedGit: z.boolean().nullable(),
         preparedAt: z.string().nullable(),
       }),
     ),
@@ -73,6 +79,11 @@ export const daemonAccessRpc = defineRpc({
   name: "safehouse.set-daemon-access",
   input: workspace.extend({ enabled: z.boolean(), revision: z.string() }),
   output: z.object({ enabled: z.boolean(), revision: z.string() }),
+});
+export const protectSharedGitRpc = defineRpc({
+  name: "safehouse.set-protect-shared-git",
+  input: workspace.extend({ enabled: z.boolean() }),
+  output: z.object({ enabled: z.boolean() }),
 });
 export const setupRpc = defineRpc({
   name: "safehouse.setup",
@@ -146,9 +157,10 @@ export function draftPlan({ provider, metadata, owned, unavailable }: {
 
 // A mutable UI locator, never launch authority or evidence of sandbox entry.
 export const sessionMetadataKey = "paseo-safehouse.session";
-export function sessionLabel(agent: { preparedAt: string | null; changed: boolean }, policyValid: boolean) {
-  return agent.preparedAt
+export function sessionLabel(agent: { preparedAt: string | null; changed: boolean; protectSharedGit?: boolean | null }, policyValid: boolean) {
+  const label = agent.preparedAt
     ? !policyValid ? "Safehouse · policy prepared; current policy unavailable"
       : agent.changed ? "Safehouse · policy changed" : "Safehouse · policy prepared"
     : "Safehouse · no launch record";
+  return agent.protectSharedGit === true ? `${label} · git read-only` : label;
 }

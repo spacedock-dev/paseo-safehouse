@@ -625,7 +625,7 @@ a('siblingRead',()=>fs.readFileSync(${q(path.join(sibling, "canary"))},'utf8'));
       t.diagnostic(`${name}: ${q({ result, planted, pushed })}`);
       const write = protect ? "EPERM" : 0;
       assert.deepEqual({ result, planted, pushed }, {
-        result: { status: 0, log: 0, diff: true, add: write, commit: write, switch: write, fetch: write, push: protect ? result.push : 0,
+        result: { status: 0, log: 0, diff: true, add: write, commit: write, switch: write, fetch: write, push: 0,
           hook: protect ? "EPERM" : "allowed", fsmonitor: write, mainWrite: "EPERM", siblingWrite: "EPERM", siblingRead: "fixture\n", outside: "EPERM" },
         planted: { hook: !protect, fsmonitor: !protect }, pushed: protect ? null : true,
       }, name);

@@ -24,6 +24,7 @@ import {
   blockedEnvironmentName,
   canonicalDirectory,
   findExecutable,
+  gitAccess,
   guardProfile,
   hash,
   macOnly,
@@ -86,6 +87,8 @@ type Receipt = {
   reason: string;
   daemonAccess?: boolean;
   paseoAccess?: PaseoAccess;
+  /** Recorded only for a linked worktree session. */
+  protectSharedGit?: boolean;
 };
 type PaseoAccess = (typeof paseoAccessValues)[number];
 export const receiptPath = (id: string) =>
@@ -199,6 +202,25 @@ export async function setDaemonAccess(paseo: Paseo, workspaceId: string, enabled
   });
 }
 
+// Protect shared git settings: one choice per repository, keyed by the canonical git common dir, so every linked
+// worktree of the repository, including a new Paseo worktree workspace, shares it.
+const protectPath = (commonDir: string) => path.join(stateRoot(), "repos", `${hash(commonDir)}.protect-shared-git.json`);
+/** Missing is Off. Any other file that is not a valid record is invalid (null), and an invalid record protects. */
+async function protectChoice(commonDir: string): Promise<boolean | null> {
+  try {
+    const file = protectPath(commonDir), stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.size > 4096) return null;
+    const record = JSON.parse(await fs.readFile(file, "utf8"));
+    return record?.commonDir === commonDir && typeof record.enabled === "boolean" ? record.enabled : null;
+  } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? false : null; }
+}
+export async function setProtectSharedGit(paseo: Paseo, workspaceId: string, enabled: boolean) {
+  const { commonDir } = await gitAccess(await workspaceCwd(paseo, workspaceId));
+  if (!commonDir) throw new Error("This workspace is not a linked git worktree.");
+  await atomicJson(protectPath(commonDir), { commonDir, enabled });
+  return { enabled };
+}
+
 export async function workspaceCwd(paseo: Paseo, id: string) {
   const workspace = await paseo.workspaces.ref(id).refresh();
   if (!workspace?.workspaceDirectory)
@@ -267,14 +289,18 @@ export async function paseoAppBundle(runtime: { cli?: string; execPath?: string;
   }
   return null;
 }
-async function effectivePolicy(policy: ResolvedPolicy, enabled: boolean, saved: Installation) {
+async function effectivePolicy(policy: ResolvedPolicy, enabled: boolean, saved: Installation, protectGit = false) {
   const details = await daemonDetails(saved.home);
   const endpoints = await daemonEndpoints(details.home, details.port);
   const appBundle = enabled ? await paseoAppBundle() : null;
+  // Only a protected linked worktree changes the digest input; every other workspace keeps the 0.5.1 digest.
+  const protect = protectGit && !!policy.git.commonDir;
   return {
     policy: { ...policy, readWrite: enabled ? [...new Set([...policy.readWrite, details.home])] : policy.readWrite,
       readOnly: appBundle ? [...new Set([...policy.readOnly, appBundle])] : policy.readOnly,
-      digest: hash(JSON.stringify({ policy: policy.digest, enabled, home: details.home, appBundle, ...endpoints })) },
+      git: protect ? { ...policy.git, protect: true as const } : policy.git,
+      digest: hash(JSON.stringify({ policy: policy.digest, enabled, home: details.home, appBundle, ...endpoints,
+        ...(protect ? { protectSharedGit: true } : {}) })) },
     guard: enabled ? "" : guardProfile(endpoints.homes, [], endpoints.ports),
   };
 }
@@ -648,7 +674,10 @@ async function prepareSession(request: PluginSessionOpenRequest, saved: Installa
   const access = await agentAccess(request);
   const enabled = (await daemonChoice(cwd)).enabled || access === "daemon";
   if (enabled && !saved.catalogGuard) throw new Error("Refresh providers before enabling daemon access for a launch.");
-  const effective = await effectivePolicy(await loadPolicy(cwd, saved.features), enabled, saved);
+  const resolved = await loadPolicy(cwd, saved.features);
+  // An invalid record protects; only a valid Off record or none keeps the write grant.
+  const protectGit = resolved.git.commonDir ? (await protectChoice(resolved.git.commonDir)) !== false : null;
+  const effective = await effectivePolicy(resolved, enabled, saved, !!protectGit);
   const policy = effective.policy;
   const snapshot = await prepareSnapshot(stateRoot(), policy, effective.guard);
   await atomicJson(receiptPath(request.agentId), {
@@ -661,6 +690,7 @@ async function prepareSession(request: PluginSessionOpenRequest, saved: Installa
     reason: request.reason,
     daemonAccess: enabled,
     paseoAccess: access,
+    ...(protectGit === null ? {} : { protectSharedGit: protectGit }),
   } satisfies Receipt);
   return policyEnvironment(request.env, snapshot, saved.home);
 }
@@ -676,13 +706,16 @@ export async function status(paseo: Paseo, workspaceId: string) {
   let policySource: "defaults" | "file" | null = null;
   let routing: boolean | null = null, routingError: string | null = null;
   try { routing = await routingChoice(cwd); } catch (e) { routingError = String(e); }
+  // Found from the workspace alone, so the panel can show the setting while the policy file is invalid.
+  const gitCommonDir = (await gitAccess(cwd)).commonDir;
+  const protectSharedGit = gitCommonDir ? await protectChoice(gitCommonDir) : false;
   try {
     raw = await readSource(cwd);
     policySource = raw === null ? "defaults" : "file";
     if (saved) {
       const resolved = await resolvePolicy(raw ?? "", cwd, saved.features);
-      policy = (await effectivePolicy(resolved, access.enabled, saved)).policy;
-      daemonPolicy = access.enabled ? policy : (await effectivePolicy(resolved, true, saved)).policy;
+      policy = (await effectivePolicy(resolved, access.enabled, saved, protectSharedGit !== false)).policy;
+      daemonPolicy = access.enabled ? policy : (await effectivePolicy(resolved, true, saved, protectSharedGit !== false)).policy;
     }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
@@ -747,6 +780,7 @@ export async function status(paseo: Paseo, workspaceId: string) {
           digest: receipt?.digest ?? null,
           daemonAccess: receipt?.daemonAccess ?? null,
           paseoAccess,
+          protectSharedGit: receipt?.protectSharedGit ?? null,
           changed: !receipt || !paseoAccess || (!!expected && (receipt.digest !== expected.digest || receipt.daemonAccess !== enabled)),
           preparedAt: receipt?.preparedAt ?? null,
         };
@@ -763,6 +797,8 @@ export async function status(paseo: Paseo, workspaceId: string) {
     daemonAccess: access.enabled,
     daemonAccessRevision: access.revision,
     daemonHome: saved?.home ?? daemonHome(),
+    gitCommonDir,
+    protectSharedGit,
     policySource,
     raw,
     revision: policyRevision(raw),

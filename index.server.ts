@@ -4,6 +4,7 @@ import {
   availabilityRpc,
   daemonAccessRpc,
   experimentalWrapRpc,
+  protectSharedGitRpc,
   routingRpc,
   setupRpc,
   previewRpc,
@@ -15,6 +16,7 @@ import {
   composerAvailability,
   setDaemonAccess,
   setExperimentalWrap,
+  setProtectSharedGit,
   setWorkspaceRouting,
   setup,
   preview,
@@ -35,6 +37,9 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(daemonAccessRpc, ({ workspaceId, enabled, revision }, { paseo }) =>
     setDaemonAccess(paseo, workspaceId, enabled, revision),
+  );
+  server.handle(protectSharedGitRpc, ({ workspaceId, enabled }, { paseo }) =>
+    setProtectSharedGit(paseo, workspaceId, enabled),
   );
   server.handle(experimentalWrapRpc, ({ enabled }) => setExperimentalWrap(enabled));
   server.handle(setupRpc, (input, { paseo }) => setup(paseo, input));
