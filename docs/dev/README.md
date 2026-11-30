@@ -43,7 +43,7 @@ The plugin uses Paseo's public extension APIs. Changes to Paseo core require a s
 
 ## Current delivery scope
 
-Paseo Safehouse is published from `spacedock-dev/paseo-safehouse` and listed in the Paseo plugin registry. `release.md` describes the release and registry process.
+Paseo Safehouse is published from `spacedock-dev/paseo-safehouse` and listed in the Paseo plugin registry. `docs/release.md` describes the release and registry process.
 The release handoff in the state checkout records the exact artifact, registry review, and accepted evidence.
 Historical task reports retain their original acceptance limits. Publication alone does not satisfy an unobserved acceptance check.
 
