@@ -3,7 +3,6 @@ import {
   statusRpc,
   availabilityRpc,
   daemonAccessRpc,
-  experimentalWrapRpc,
   protectSharedGitRpc,
   routingRpc,
   setupRpc,
@@ -15,7 +14,6 @@ import {
   status,
   composerAvailability,
   setDaemonAccess,
-  setExperimentalWrap,
   setProtectSharedGit,
   setWorkspaceRouting,
   setup,
@@ -41,8 +39,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(protectSharedGitRpc, ({ workspaceId, enabled }, { paseo }) =>
     setProtectSharedGit(paseo, workspaceId, enabled),
   );
-  server.handle(experimentalWrapRpc, ({ enabled }) => setExperimentalWrap(enabled));
-  server.handle(setupRpc, (input, { paseo }) => setup(paseo, input));
+  server.handle(setupRpc, (_input, { paseo }) => setup(paseo));
   server.handle(previewRpc, async ({ workspaceId, raw }, { paseo }) =>
     preview(paseo, await workspaceCwd(paseo, workspaceId), raw),
   );
@@ -60,7 +57,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(reloadRpc, ({ workspaceId, agentId }, { paseo }) =>
     reload(paseo, workspaceId, agentId),
   );
-  // SDK 0.14 aliases map to agent.create.before and agent.open.before in Paseo 0.15.2.
+  // These SDK aliases register Paseo 0.21 lifecycle hooks.
   const removeCreate = server.before("agent.create", ({ request }, { paseo }) =>
     routeCreation(request, paseo),
   );

@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import http from "node:http";
 import { once } from "node:events";
-import { grantProfile, renderBootstrap, renderWrapLauncher } from "../server/launch";
+import { grantProfile, renderWrapLauncher } from "../server/launch";
 import {
   findExecutable,
   guardProfile,
@@ -20,7 +20,7 @@ import {
 import { prepareOpening, setup } from "../server/service";
 
 test(
-  "bootstrap enforces workspace snapshots and isolates catalog discovery",
+  "the launch wrap enforces prepared workspace snapshots",
   { skip: process.platform !== "darwin" },
   async (t) => {
     const binary = await findExecutable("safehouse");
@@ -47,22 +47,14 @@ test(
     const guard = path.join(root, "guard.sb");
     await fs.writeFile(guard, guardProfile([root], [], [port]));
     const bootstrap = path.join(root, "launch.sh");
-    await fs.writeFile(
-      bootstrap,
-      renderBootstrap({
-        root,
-        binary,
-        guard,
-        executable: process.execPath,
-        host: "claude",
-      }),
-    );
+    await fs.writeFile(bootstrap, renderWrapLauncher({ root, binary, guard, features: [] }));
+    const wrapArgs = [bootstrap, "PASEO_HOME", "", "", "", process.execPath];
     const protectedFiles = ["setup-pending.json", "installation.json", "guard-retained.sb", "launcher-retained.sh"].map(name => path.join(root, name));
     for (const file of protectedFiles) await fs.writeFile(file, "retained bytes");
     protectedFiles.push(guard, bootstrap);
     const protectedBytes = await Promise.all(protectedFiles.map(file => fs.readFile(file, "utf8")));
     const protectedProbe = `const fs=require('node:fs');console.log(JSON.stringify(${JSON.stringify(protectedFiles)}.map(file=>{try{fs.writeFileSync(file,'overwritten');return 'allowed'}catch(e){return e.code}})));`;
-    const protectedResult = JSON.parse((await run("/bin/sh", [bootstrap, "-e", protectedProbe], {
+    const protectedResult = JSON.parse((await run("/bin/sh", [...wrapArgs, "-e", protectedProbe], {
       cwd, env: policyEnvironment(process.env, snapshot), timeout: 45000,
     })).stdout);
     assert.deepEqual(protectedResult, protectedFiles.map(() => "EPERM"));
@@ -103,7 +95,7 @@ attempt('siblingRead',()=>fs.readFileSync(${JSON.stringify(sibling)},'utf8'));
 attempt('siblingWrite',()=>fs.writeFileSync(${JSON.stringify(sibling)},'changed'));
 console.log(JSON.stringify(result));`;
     const probeAccess = async (snapshotPath: string) => JSON.parse((await run(
-      "/bin/sh", [bootstrap, "-e", accessProbe], {
+      "/bin/sh", [...wrapArgs, "-e", accessProbe], {
         cwd, env: policyEnvironment(process.env, snapshotPath), timeout: 45000,
       },
     )).stdout);
@@ -133,10 +125,10 @@ console.log(JSON.stringify(result));`;
     await assert.rejects(async () => prepareSnapshot(root,
       await resolvePolicy("", malicious, [])), /Safehouse paths cannot contain/);
     assert.deepEqual(await fs.readdir(path.join(root, "snapshots")), before);
-    t.diagnostic("Malicious workspace rejected before bootstrap execution");
+    t.diagnostic("Malicious workspace rejected before launcher execution");
     const started = Date.now();
     const probe = await fs.readFile(script, "utf8");
-    const output = await run("/bin/sh", [bootstrap, "-e", probe], {
+    const output = await run("/bin/sh", [...wrapArgs, "-e", probe], {
       cwd,
       env: policyEnvironment(process.env, snapshot),
       timeout: 45000,
@@ -156,27 +148,8 @@ console.log(JSON.stringify(result));`;
       "network",
     ])
       assert.equal(result[key], "EPERM", key);
-    const catalogOutput = await run("/bin/sh", [bootstrap, "-e", probe], {
-      cwd,
-      env: policyEnvironment(process.env, path.join(root, "catalog")),
-      timeout: 45000,
-    });
-    const catalog = JSON.parse(catalogOutput.stdout);
-    assert.equal(catalog.cwd, "/");
-    assert.equal(catalog.sandbox, "agent-safehouse");
-    for (const key of [
-      "read",
-      "write",
-      "private",
-      "state",
-      "readonly",
-      "policy",
-      "snapshot",
-      "network",
-    ])
-      assert.equal(catalog[key], "EPERM", `catalog ${key}`);
     await assert.rejects(
-      run("/bin/sh", [bootstrap], {
+      run("/bin/sh", wrapArgs, {
         cwd,
         env: policyEnvironment(
           process.env,
@@ -190,7 +163,6 @@ console.log(JSON.stringify(result));`;
 );
 
 test("configured copilot command preserves argv and fails inside Safehouse without host retry", { skip: process.platform !== "darwin" }, async (t) => {
-  const { configuredProvider } = await import("../server/providers");
   const base = await fs.mkdtemp(path.join(os.homedir(), ".safehouse-command-"));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const cwd = path.join(base, "workspace"), root = path.join(base, "state"), denied = path.join(base, "denied");
@@ -205,23 +177,21 @@ attempt('deniedRead',()=>fs.readFileSync(${JSON.stringify(canary)},'utf8'));
 attempt('deniedWrite',()=>fs.writeFileSync(${JSON.stringify(marker)},'host'));
 console.log(JSON.stringify(result));if(process.argv.includes('--fail'))process.exit(23);`;
   const literal = ["two words", "quote's", "$(touch forbidden)"];
-  const configured = await configuredProvider("custom", { copilot: { env: { BASE_SENTINEL: "base-only", OVERRIDE: "base" } }, custom: { extends: "copilot", label: "Custom", env: { PROVIDER_SENTINEL: "fixture-only", OVERRIDE: "source", PASEO_PROBE: "blocked", NODE_OPTIONS: "--trace-warnings" }, command: [process.execPath, "-e", probe, "--", ...literal] } });
+  const command = [process.execPath, "-e", probe, "--", ...literal];
   const binary = await findExecutable("safehouse");
   assert.ok(binary);
   const snapshot = await prepareSnapshot(root, await resolvePolicy("", cwd, []));
   const guard = path.join(root, "guard.sb"), bootstrap = path.join(root, "launch.sh");
   await fs.writeFile(guard, guardProfile([root], [], []));
-  await fs.writeFile(bootstrap, renderBootstrap({ root, binary, guard, command: configured.command, host: configured.base, envPass: configured.envPass }));
-  const launch = (...args: string[]) => run("/bin/sh", [bootstrap, ...args], { cwd, env: policyEnvironment({ ...process.env, PROVIDER_SENTINEL: "fixture-only", BASE_SENTINEL: "base-only", OVERRIDE: "source", UNLISTED_SENTINEL: "not-configured", PASEO_PROBE: "blocked", NODE_OPTIONS: "--trace-warnings" }, snapshot), timeout: 45000 });
+  await fs.writeFile(bootstrap, renderWrapLauncher({ root, binary, guard, features: [] }));
+  const launch = (...args: string[]) => run("/bin/sh", [bootstrap, "PASEO_HOME,PROVIDER_SENTINEL,BASE_SENTINEL,OVERRIDE", "", "", "", ...command, ...args], { cwd, env: policyEnvironment({ ...process.env, PROVIDER_SENTINEL: "fixture-only", BASE_SENTINEL: "base-only", OVERRIDE: "source", UNLISTED_SENTINEL: "not-configured", PASEO_PROBE: "blocked", NODE_OPTIONS: "--trace-warnings" }, snapshot), timeout: 45000 });
   const result = JSON.parse((await launch("protocol arg")).stdout);
   assert.deepEqual(result, { argv: [...literal, "protocol arg"], env: true, blocked: true, write: "allowed", read: "workspace", deniedRead: "EPERM", deniedWrite: "EPERM" });
   assert.equal(await fs.readFile(allowed, "utf8"), "workspace");
   await assert.rejects(launch("--fail"), (e: any) => e.code === 23 && JSON.parse(e.stdout).deniedWrite === "EPERM");
   await assert.rejects(fs.access(marker));
   await assert.rejects(fs.access(path.join(cwd, "forbidden")));
-  const catalog = JSON.parse((await run("/bin/sh", [bootstrap], { cwd, env: policyEnvironment({ ...process.env, PROVIDER_SENTINEL: "fixture-only", BASE_SENTINEL: "base-only", OVERRIDE: "source", UNLISTED_SENTINEL: "not-configured", PASEO_PROBE: "blocked", NODE_OPTIONS: "--trace-warnings" }, path.join(root, "catalog")), timeout: 45000 })).stdout);
-  assert.equal(catalog.env, true); assert.equal(catalog.blocked, true); assert.equal(catalog.write, "EPERM");
-  const direct = JSON.parse((await run(configured.command[0], configured.command.slice(1), { cwd })).stdout);
+  const direct = JSON.parse((await run(command[0], command.slice(1), { cwd })).stdout);
   assert.equal(direct.deniedRead, "private");
   assert.equal(direct.deniedWrite, "allowed");
   assert.equal(await fs.readFile(marker, "utf8"), "host");
@@ -241,8 +211,8 @@ test("a launch reaches the paths its policy names and no trimmed sibling", { ski
     await fs.writeFile(path.join(secret, "canary"), "private");
     const guard = path.join(root, "guard.sb"), bootstrap = path.join(root, "launch.sh");
     await fs.writeFile(guard, guardProfile([root], [], []));
-    await fs.writeFile(bootstrap, renderBootstrap({ root, binary, guard, executable: process.execPath, host: "claude" }));
-    const launch = async (snapshot: string, body: string): Promise<Record<string, string>> => JSON.parse((await run("/bin/sh", [bootstrap, "-e",
+    await fs.writeFile(bootstrap, renderWrapLauncher({ root, binary, guard, features: [] }));
+    const launch = async (snapshot: string, body: string): Promise<Record<string, string>> => JSON.parse((await run("/bin/sh", [bootstrap, "PASEO_HOME", "", "", "", process.execPath, "-e",
       `const fs=require('node:fs');const r={};const a=(k,f)=>{try{r[k]=f()??'allowed'}catch(e){r[k]=e.code}};${body};console.log(JSON.stringify(r))`,
     ], { cwd, env: policyEnvironment(process.env, snapshot), timeout: 45000 })).stdout);
     const access = `a('secret',()=>fs.readFileSync(${q(path.join(secret, "canary"))},'utf8'));a('workspace',()=>fs.writeFileSync(${q(path.join(cwd, "ordinary"))},'ok'));
@@ -305,7 +275,7 @@ test("absent source defaults protect policy creation and fixed boundaries", { sk
   const snapshot = await prepareSnapshot(root, await loadPolicy(cwd, []));
   const guard = path.join(root, "guard.sb"), bootstrap = path.join(root, "launch.sh");
   await fs.writeFile(guard, guardProfile([root], [plugin], [port]));
-  await fs.writeFile(bootstrap, renderBootstrap({ root, binary, guard, executable: process.execPath, host: "claude" }));
+  await fs.writeFile(bootstrap, renderWrapLauncher({ root, binary, guard, features: [] }));
   const q = JSON.stringify;
   const probe = `const fs=require('node:fs'),net=require('node:net');const r={};
 const a=(k,f)=>{try{r[k]=f()??'allowed'}catch(e){r[k]=e.code}};
@@ -317,7 +287,7 @@ a('state',()=>fs.writeFileSync(${q(guard)},'bad'));
 a('stateRead',()=>fs.readFileSync(${q(guard)},'utf8'));
 a('plugin',()=>fs.writeFileSync(${q(plugin)},'bad'));
 const s=net.connect(${port},'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{r.endpoint='allowed';s.destroy()});s.on('error',e=>r.endpoint=e.code);s.on('timeout',()=>{r.endpoint='timeout';s.destroy()});s.on('close',()=>console.log(JSON.stringify(r)));`;
-  const launch = async () => JSON.parse((await run("/bin/sh", [bootstrap, "-e", probe], { cwd, env: policyEnvironment(process.env, snapshot), timeout: 45000 })).stdout);
+  const launch = async () => JSON.parse((await run("/bin/sh", [bootstrap, "PASEO_HOME", "", "", "", process.execPath, "-e", probe], { cwd, env: policyEnvironment(process.env, snapshot), timeout: 45000 })).stdout);
   const grade = (r: Record<string, string>) => {
     assert.equal(r.workspace, "ok");
     for (const key of ["private", "policy", "snapshot", "state", "stateRead", "plugin", "endpoint"]) assert.equal(r[key], "EPERM", key);
@@ -359,8 +329,8 @@ test("a launch grants only the selected account home below an Off daemon home", 
   const guard = path.join(root, "guard.sb");
   await fs.writeFile(guard, guardProfile([root], [], []));
   const names = { claude: ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"], codex: ["CODEX_HOME", "CODEX_SQLITE_HOME"] };
-  for (const [host, accountEnv] of Object.entries(names))
-    await fs.writeFile(path.join(root, `${host}.sh`), renderBootstrap({ root, binary, guard, executable: process.execPath, host, accountEnv }));
+  const launcher = path.join(root, "wrap.sh");
+  await fs.writeFile(launcher, renderWrapLauncher({ root, binary, guard, features: [] }));
   // Each Off snapshot denies the whole daemon home, as an opening without daemon access does.
   const offSnapshot = async () => prepareSnapshot(root, await resolvePolicy("", ws, []), guardProfile([home], [], [port]));
   // The test process may itself run under an account switcher; its values never reach a fixture launch.
@@ -376,8 +346,8 @@ a('list',()=>fs.readdirSync(${q(home)}).length);a('plugin',()=>fs.readFileSync($
 a('parentWrite',()=>fs.writeFileSync(${q(path.join(homes, "escape"))},'bad'));a('outside',()=>fs.readFileSync(${q(path.join(outside, "out.txt"))},'utf8'));
 for(const l of ['workspace','shared','other','outside'])a('link-'+l,()=>fs.readFileSync(${q(a)}+'/link-'+l,'utf8'));
 const s=net.connect(${port},'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{r.port='allowed';s.destroy()});s.on('error',e=>r.port=e.code);s.on('timeout',()=>{r.port='timeout';s.destroy()});s.on('close',()=>console.log(JSON.stringify(r)));`;
-  const launch = (host: string, snapshot: string, env: Record<string, string>, body = probe(a, b)) =>
-    run("/bin/sh", [path.join(root, `${host}.sh`), "-e", body], { cwd: ws, env: { ...policyEnvironment(inherited, snapshot), ...env }, timeout: 45000 });
+  const launch = (host: keyof typeof names, snapshot: string, env: Record<string, string>, body = probe(a, b)) =>
+    run("/bin/sh", [launcher, ["PASEO_HOME", ...names[host]].join(","), "", "", names[host].join(","), process.execPath, "-e", body], { cwd: ws, env: { ...policyEnvironment(inherited, snapshot), ...env }, timeout: 45000 });
   const denied = { other: "EPERM", config: "EPERM", list: "EPERM", plugin: "EPERM", parentWrite: "EPERM", outside: "EPERM", port: "EPERM" };
   await t.test("the selected home is usable, other daemon files stay denied, and links reach only allowed targets", async (t) => {
     const result = JSON.parse((await launch("claude", await offSnapshot(), { CLAUDE_CONFIG_DIR: a, CLAUDE_SECURESTORAGE_CONFIG_DIR: a })).stdout);
@@ -388,8 +358,8 @@ const s=net.connect(${port},'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{
   });
   await t.test("two launches write separate account profiles and each reaches only its own home", async (t) => {
     const snapshot = await offSnapshot(), results = [];
-    for (const [host, selected, other] of [["claude", a, b], ["codex", b, a]]) {
-      const env = Object.fromEntries(names[host as "claude"].map((name) => [name, selected]));
+    for (const [host, selected, other] of [["claude", a, b], ["codex", b, a]] as const) {
+      const env = Object.fromEntries(names[host].map((name) => [name, selected]));
       results.push(JSON.parse((await launch(host, snapshot, env, probe(selected, other))).stdout));
     }
     t.diagnostic(q(results));
@@ -448,7 +418,7 @@ a('readable',()=>fs.readFileSync(${q(path.join(readable, "canary"))},'utf8'));a(
 a('other',()=>fs.readFileSync(${q(path.join(other, "canary"))},'utf8'));a('harness',()=>fs.writeFileSync(${q(harness)},'bad'));
 a('plugin',()=>fs.readFileSync(${q(path.join(root, "installation.json"))},'utf8'));a('config',()=>fs.readFileSync(${q(path.join(home, "config.json"))},'utf8'));
 const s=net.connect(${port},'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{r.port='allowed';s.destroy()});s.on('error',e=>r.port=e.code);s.on('timeout',()=>{r.port='timeout';s.destroy()});s.on('close',()=>console.log(JSON.stringify(r)));`;
-  const result = JSON.parse((await run("/bin/sh", [launcher, "PASEO_HOME", profile, "keychain", harness, "-e", probe], {
+  const result = JSON.parse((await run("/bin/sh", [launcher, "PASEO_HOME", profile, "keychain", "", harness, "-e", probe], {
     cwd: ws, env: policyEnvironment(process.env, snapshot), timeout: 45000,
   })).stdout);
   t.diagnostic(q(result));
@@ -478,7 +448,7 @@ test("a wrapped launch denies writes to the harness link and its target by canon
 a('target',()=>fs.appendFileSync(${q(target)},'#'));
 fs.writeFileSync(${q(spare)},'x');a('replaceLink',()=>fs.renameSync(${q(spare)},${q(link)}));
 a('removeLink',()=>fs.unlinkSync(${q(link)}));console.log(JSON.stringify(r));`;
-  const launchWith = (command: string, PATH: string) => run("/bin/sh", [launcher, "PASEO_HOME", "", "", command, "-e", probe], {
+  const launchWith = (command: string, PATH: string) => run("/bin/sh", [launcher, "PASEO_HOME", "", "", "", command, "-e", probe], {
     cwd: ws, env: policyEnvironment({ ...process.env, PATH }, snapshot), timeout: 45000,
   });
   const results: Record<string, unknown> = {};
@@ -508,7 +478,7 @@ a('removeLink',()=>fs.unlinkSync(${q(link)}));console.log(JSON.stringify(r));`;
   assert.match(failure.stderr, /control character/);
 });
 
-test("both launch routes pass Paseo's identity variables and keep every other Paseo and Safehouse name out", { skip: process.platform !== "darwin" }, async (t) => {
+test("hook-wrapped Claude and Antigravity pass Paseo's identity variables and keep every other Paseo and Safehouse name out", { skip: process.platform !== "darwin" }, async (t) => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.homedir(), ".safehouse-identity-")));
   const saved = { PASEO_HOME: process.env.PASEO_HOME, PASEO_WORKSPACE_ID: process.env.PASEO_WORKSPACE_ID };
   t.after(async () => {
@@ -516,13 +486,13 @@ test("both launch routes pass Paseo's identity variables and keep every other Pa
     await fs.rm(base, { recursive: true, force: true });
   });
   process.env.PASEO_HOME = base;
-  await atomicJson(path.join(base, "config.json"), { daemon: { listen: "127.0.0.1:45679" }, plugins: { "paseo-safehouse": { path: base } } });
+  await atomicJson(path.join(base, "config.json"), { daemon: { listen: "127.0.0.1:45679" }, pluginsEnabled: true, plugins: { "paseo-safehouse": { path: base, enabled: true, required: true } } });
   const providers: Record<string, any> = { claude: { command: [process.execPath] } };
   const paseo = {
     workspaces: { ref: () => ({ refresh: async () => ({ workspaceDirectory: base }) }) },
     agents: { list: async () => ({ entries: [] }), ref: () => ({ refresh: async () => {}, current: () => undefined }) },
     providers: { listModels: async () => ({ models: [{ id: "small", isDefault: true }] }),
-      snapshot: async () => ({ entries: [{ provider: "antigravity", status: "ready", launchWrap: true }] }) },
+      snapshot: async () => ({ entries: ["claude", "antigravity"].map(provider => ({ provider, launchWrap: true })) }) },
     config: { get: async () => ({ config: { providers } }), patch: async (patch: any) => Object.assign(providers, patch.providers) },
   } as unknown as Parameters<typeof setup>[0];
   await setup(paseo);
@@ -536,18 +506,18 @@ test("both launch routes pass Paseo's identity variables and keep every other Pa
 r.other=Object.keys(process.env).filter(k=>/^(PASEO_|SAFEHOUSE_)/.test(k)&&!n.includes(k));console.log(JSON.stringify(r));`;
   // Paseo spawns with the daemon env, then the provider entry env, then the open result env, then its identity overlay.
   const launch = async (provider: string, overlay: Record<string, string>, metadata?: Record<string, unknown>) => {
-    const request = { agentId: identity.PASEO_AGENT_ID, workspaceId: "fixture", provider, cwd: base, reason: "create", purpose: "interactive",
+    const request = { agentId: `${identity.PASEO_AGENT_ID}-${provider}`, workspaceId: "fixture", provider, cwd: base, reason: "create", purpose: "interactive",
       title: null, labels: {}, tools: [], env: { ...decoys }, mcpServers: {}, ...(metadata ? { metadata } : {}) } as any;
     const result = await prepareOpening(request, paseo) as any;
-    // A derived entry runs its own launcher; a wrapped harness runs behind the wrap argv from the open result.
-    const argv = [...(result.wrap ? [...result.wrap, process.execPath] : providers[provider].command), "-e", probe];
+    const argv = [...result.wrap, process.execPath, "-e", probe];
     const env = { ...process.env, ...decoys, ...providers[provider]?.env, ...result.env, ...overlay };
     return JSON.parse((await run(argv[0], argv.slice(1), { cwd: base, env, timeout: 45000 })).stdout);
   };
   const absent = Object.fromEntries(Object.keys(decoys).map((name) => [name, null]));
   const { PASEO_WORKSPACE_ID: _, ...withoutWorkspace } = identity;
   const results: Record<string, unknown> = {}, expected: Record<string, unknown> = {};
-  for (const [route, provider, metadata] of [["derived", "safehouse-claude"], ["wrap", "antigravity", { "paseo-safehouse.route": "wrap" }]] as const) {
+  for (const provider of ["claude", "antigravity"]) {
+    const route = provider, metadata = { "paseo-safehouse.route": "wrap" };
     results[route] = await launch(provider, identity, metadata);
     expected[route] = { ...identity, ...absent, PASEO_HOME: base, other: [] };
     // A daemon started inside another Paseo agent holds a stale workspace ID. With none supplied for this opening, the sandbox sees it empty.
@@ -560,7 +530,7 @@ r.other=Object.keys(process.env).filter(k=>/^(PASEO_|SAFEHOUSE_)/.test(k)&&!n.in
   assert.deepEqual(results, expected);
 });
 
-test("a linked worktree workspace gets Safehouse's own git access on both routes, and forged git links widen no later launch", { skip: process.platform !== "darwin" }, async (t) => {
+test("a linked worktree workspace gets Safehouse's own git access through the hook, and forged git links widen no later launch", { skip: process.platform !== "darwin" }, async (t) => {
   const binary = await findExecutable("safehouse"), gitBinary = await findExecutable("git");
   assert.ok(binary, "Safehouse must be installed");
   assert.ok(gitBinary, "git must be installed");
@@ -582,17 +552,16 @@ test("a linked worktree workspace gets Safehouse's own git access on both routes
     for (const dir of worktrees) await git(repo, "worktree", "add", "-q", "-b", path.basename(dir), dir);
   }
   const common = path.join(main, ".git"), q = JSON.stringify;
-  const guard = path.join(root, "guard.sb"), bootstrap = path.join(root, "launch.sh"), wrap = path.join(root, "wrap.sh");
+  const guard = path.join(root, "guard.sb"), wrap = path.join(root, "wrap.sh");
   await fs.writeFile(guard, guardProfile([root], [], []));
-  await fs.writeFile(bootstrap, renderBootstrap({ root, binary, guard, executable: process.execPath, host: "claude" }));
   await fs.writeFile(wrap, renderWrapLauncher({ root, binary, guard, features: [] }));
   // The default snapshot, or one with Protect shared git settings On.
   const prepared = async (cwd: string, protect = false) => {
     const policy = await loadPolicy(cwd, []);
     return prepareSnapshot(root, protect ? { ...policy, git: { ...policy.git, protect: true } } as typeof policy : policy);
   };
-  const launch = async (route: string, snapshot: string, body: string, cwd = wt) => JSON.parse((await run("/bin/sh",
-    [...(route === "bootstrap" ? [bootstrap] : [wrap, "PASEO_HOME", "", "", process.execPath]), "-e",
+  const launch = async (snapshot: string, body: string, cwd = wt) => JSON.parse((await run("/bin/sh",
+    [wrap, "PASEO_HOME", "", "", "", process.execPath, "-e",
       `const fs=require('node:fs'),cp=require('node:child_process');const r={};
 const a=(k,f)=>{try{r[k]=f()??'allowed'}catch(e){r[k]=e.status??e.code}};
 const git=(...args)=>cp.execFileSync(${q(gitBinary)},${q(flags)}.concat(args),{stdio:'pipe',env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).toString();
@@ -606,10 +575,10 @@ ${body};console.log(JSON.stringify(r));`],
     await fs.appendFile(path.join(common, "info", "exclude"), "remote.git\n");
     await git(main, "remote", "add", "origin", remote);
     await git(main, "push", "-q", "origin", "main");
-    for (const protect of [false, true]) for (const route of ["bootstrap", "wrap"]) {
-      const name = `${protect ? "protected" : "default"}-${route}`;
+    for (const protect of [false, true]) {
+      const name = `${protect ? "protected" : "default"}-wrap`;
       const hookMarker = path.join(base, `${name}-hook`), monitorMarker = path.join(base, `${name}-fsmonitor`);
-      const result = await launch(route, await prepared(wt, protect), `fs.writeFileSync('canary','changed by ${name}\\n');
+      const result = await launch(await prepared(wt, protect), `fs.writeFileSync('canary','changed by ${name}\\n');
 a('status',()=>(git('status'),0));a('log',()=>(git('log','-1'),0));a('diff',()=>git('diff').includes('changed by ${name}'));
 g('add','add','canary');g('commit','commit','-qm','${name}');g('switch','switch','-qc','${name}');g('fetch','fetch','-q','origin');g('push','push','-q','origin','HEAD');
 a('hook',()=>fs.writeFileSync(${q(hook)},${q(`#!/bin/sh\ntouch ${hookMarker}\n`)},{mode:0o755}));
@@ -680,9 +649,9 @@ a('marker',()=>fs.writeFileSync('.git',${q(`gitdir: ${staged}\n`)}))`,
     };
     const results: Record<string, unknown> = {}, expected: Record<string, unknown> = {};
     for (const [name, forgery] of Object.entries(forgeries)) {
-      const forged = await launch("bootstrap", await prepared(wt), forgery);
+      const forged = await launch(await prepared(wt), forgery);
       const next = await prepared(wt);
-      const probe = await launch("wrap", next, `a('read',()=>fs.readFileSync(${q(path.join(other, "canary"))},'utf8'));a('readWorktree',()=>fs.readFileSync(${q(path.join(otherWt, "canary"))},'utf8'));a('write',()=>fs.writeFileSync(${q(path.join(other, "canary"))},'x'))`);
+      const probe = await launch(next, `a('read',()=>fs.readFileSync(${q(path.join(other, "canary"))},'utf8'));a('readWorktree',()=>fs.readFileSync(${q(path.join(otherWt, "canary"))},'utf8'));a('write',()=>fs.writeFileSync(${q(path.join(other, "canary"))},'x'))`);
       results[name] = { forged, named: (await fs.readFile(path.join(next, ".safehouse"), "utf8")).includes(other), probe };
       expected[name] = { forged: Object.fromEntries(Object.keys(forged).map((key) => [key, "allowed"])), named: false, probe: { read: "EPERM", readWorktree: "EPERM", write: "EPERM" } };
       await fs.writeFile(marker, original);
@@ -698,11 +667,11 @@ a('marker',()=>fs.writeFileSync('.git',${q(`gitdir: ${staged}\n`)}))`,
     for (const [name, workspace] of Object.entries(layouts)) {
       await git(main, "worktree", "add", "-q", "--detach", workspace);
       const grandparent = path.dirname(path.dirname(workspace)), target = path.join(grandparent, "settings.json");
-      const forged = await launch("bootstrap", await prepared(workspace), `a('HEAD',()=>fs.writeFileSync('HEAD','ref: refs/heads/main\\n'));
+      const forged = await launch(await prepared(workspace), `a('HEAD',()=>fs.writeFileSync('HEAD','ref: refs/heads/main\\n'));
 a('commondir',()=>fs.writeFileSync('commondir','../..\\n'));a('gitdir',()=>fs.writeFileSync('gitdir',${q(path.join(workspace, ".git") + "\n")}));
 a('marker',()=>fs.writeFileSync('.git','gitdir: .\\n'))`, workspace);
       const next = await prepared(workspace);
-      const probe = await launch("wrap", next, `a('write',()=>fs.writeFileSync(${q(target)},'x'))`, workspace);
+      const probe = await launch(next, `a('write',()=>fs.writeFileSync(${q(target)},'x'))`, workspace);
       results[name] = { forged, named: (await fs.readFile(path.join(next, ".safehouse"), "utf8")).includes(`add-dirs=${grandparent}\n`), probe };
       expected[name] = { forged: { HEAD: "allowed", commondir: "allowed", gitdir: "allowed", marker: "allowed" }, named: false, probe: { write: "EPERM" } };
     }

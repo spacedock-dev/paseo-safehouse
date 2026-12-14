@@ -11,7 +11,6 @@ import {
   statusRpc,
   routingRpc,
   daemonAccessRpc,
-  experimentalWrapRpc,
   protectSharedGitRpc,
   setupRpc,
   previewRpc,
@@ -41,7 +40,7 @@ export function SafehousePanel({
   theme,
   layout,
 }: PluginWorkspacePanelProps) {
-  const saveDaemonAccess = useRpc(daemonAccessRpc), setRouting = useRpc(routingRpc), setExperimentalWrap = useRpc(experimentalWrapRpc),
+  const saveDaemonAccess = useRpc(daemonAccessRpc), setRouting = useRpc(routingRpc),
     setProtectSharedGit = useRpc(protectSharedGitRpc);
   const [accessDraft, setAccessDraft] = useState(false),
     [accessDirty, setAccessDirty] = useState(false),
@@ -224,9 +223,9 @@ export function SafehousePanel({
               <Text style={text}>Install or repair Agent Safehouse on the Mac that runs the Paseo daemon.</Text>
               <Text selectable style={muted}>{data.availabilityError}</Text>
               <Text selectable style={text}>brew install eugene1g/safehouse/agent-safehouse</Text>
-              <Text style={muted}>The daemon must find safehouse through its PATH. A terminal can use a different PATH. After changing the daemon's PATH, relaunch the daemon through its normal launcher so it receives the new environment. Then select Check again and Refresh providers.</Text>
+              <Text style={muted}>The daemon must find safehouse through its PATH. A terminal can use a different PATH. After changing the daemon's PATH, relaunch the daemon through its normal launcher so it receives the new environment. Then select Check again and Set up launch wrapping.</Text>
               {button("Installation instructions", () => void action(async () => { await openExternalUrl(installationUrl); }))}
-            </> : !data.configured ? <Text style={muted}>Safehouse is available. Select Refresh providers to configure its current executable path.</Text> : null}
+            </> : !data.configured ? <Text style={muted}>Safehouse is available. Select Set up launch wrapping to configure its current executable path.</Text> : null}
             <Text style={muted}>Automatic Safehouse: {data.routingEnabled ? "On" : "Off"}. Detection keeps this saved choice and existing agents unchanged.</Text>
             {button(data.routingEnabled ? "Disable workspace default" : "Enable workspace default", () => void action(async () => {
               await setRouting({ workspaceId, enabled: !data.routingEnabled });
@@ -235,24 +234,18 @@ export function SafehousePanel({
               setMessage("Workspace default saved. Explicit draft choices and existing agents keep their settings.");
             }))}
             {button("Check again", () => void action(async () => {}))}
-            {button("Refresh providers", () => void action(async () => {
+            {button("Set up launch wrapping", () => void action(async () => {
               await setup({});
-              setMessage("Safehouse providers refreshed.");
+              setMessage("Safehouse launch wrapping is set up.");
             }), data.availability !== "available")}
-            {data.availability === "available" ? <Text style={muted}>Refresh providers uses the daemon's PATH. Keep safehouse on that PATH even if the saved executable still works.</Text> : null}
+            {data.availability === "available" ? <Text style={muted}>Set up launch wrapping uses the daemon's PATH. Keep safehouse on that PATH even if the saved executable still works.</Text> : null}
             {Object.entries(data.unavailable).map(([provider, reason]) => (
               <Text key={provider} selectable style={muted}>{provider}: {reason}</Text>
             ))}
-            <Text style={text}>Experimental: sandbox plugin-supplied providers (for example Antigravity)</Text>
-            <Text style={muted}>This Paseo host cannot require Safehouse to stay active for these agents. If the Safehouse plugin is disabled, removed or fails, the next open of such an agent starts it without Safehouse, and Paseo shows no error. A stricter guarantee needs upstream Paseo changes (plugin-required-active).</Text>
-            <Text style={muted}>Saved: {data.experimentalWrap === null ? "unreadable or invalid; choose again" : data.experimentalWrap ? "On" : "Off"}. Applies to new agents on this daemon. Existing agents keep their route.</Text>
-            {data.launchWrapHost ? null : <Text style={muted}>This setting needs a Paseo version with the launch wrapper.</Text>}
-            {[true, false].filter((enabled) => data.experimentalWrap !== enabled && (data.launchWrapHost || !enabled)).map((enabled) => (
-              <View key={String(enabled)}>
-                {button(enabled ? "Turn on experimental wrap" : "Turn off experimental wrap",
-                  () => void action(async () => { await setExperimentalWrap({ enabled }); }))}
-              </View>
-            ))}
+            {data.pluginRequired ? null : <>
+              <Text style={muted}>Mark Safehouse Required in Paseo Settings → Plugins before launching sandboxed agents.</Text>
+              <Text selectable style={text}>paseo plugin require paseo-safehouse</Text>
+            </>}
           </View>
           {data.gitCommonDir ? <View style={{ gap: 8 }}>
             <Text style={{ ...text, fontWeight: "500" }}>Git worktree</Text>
@@ -291,7 +284,7 @@ export function SafehousePanel({
                 throw e;
               }
             }), !accessDirty || !data.daemonAccessRevision)}
-            <Text style={muted}>Refresh providers once for an existing installation. Saving does not restart agents. Running processes and detached descendants keep their prepared access until replaced.</Text>
+            <Text style={muted}>Set up launch wrapping once for an existing installation. Saving does not restart agents. Running processes and detached descendants keep their prepared access until replaced.</Text>
             <Text selectable style={muted}>With On, run paseo agent ls. Diagnostic: paseo agent ls --home {JSON.stringify(data.daemonHome)}</Text>
           </View>
           <Text style={muted}>
@@ -301,7 +294,7 @@ export function SafehousePanel({
             {data.routingEnabled ? " Safehouse is on for new agents by default." : " Automatic routing is off."}
           </Text>
           {!data.configured ? (
-            <Text style={text}>Refresh providers to configure Safehouse on this daemon.</Text>
+            <Text style={text}>Set up launch wrapping to configure Safehouse on this daemon.</Text>
           ) : (
             <>
               <Text style={muted}>

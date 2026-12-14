@@ -23,10 +23,11 @@ test("availability detects executable lifecycle without changing workspace or ag
     await fs.rm(base, { recursive: true, force: true });
   });
   await atomicJson(path.join(home, "config.json"), {
-    daemon: { listen: "127.0.0.1:45678" }, plugins: { "paseo-safehouse": { path: base } },
+    daemon: { listen: "127.0.0.1:45678" }, pluginsEnabled: true,
+    plugins: { "paseo-safehouse": { path: base, enabled: true, required: true } },
   });
-  const entries = { "safehouse-pi": { extends: "pi", command: ["/fixture/launcher"] } };
-  const running = [{ agent: { id: "existing", title: "Existing", workspaceId: "workspace", provider: "safehouse-pi" } }];
+  const entries = { pi: { command: ["/fixture/pi"] } };
+  const running = [{ agent: { id: "existing", title: "Existing", workspaceId: "workspace", provider: "pi" } }];
   const fail = () => { throw new Error("Detection must not mutate state"); };
   const paseo = {
     workspaces: { ref: () => ({ refresh: async () => ({ workspaceDirectory: cwd }) }) },
@@ -47,12 +48,13 @@ test("availability detects executable lifecycle without changing workspace or ag
   await fs.writeFile(binary, help, { mode: 0o700 });
   assert.equal((await status(paseo, "workspace")).state, "setup");
   const saved = { binary, features: [], version: "fixture", home: await fs.realpath(home), port: 45678,
-    source: base, entries, guard: "/fixture/guard" };
+    source: await fs.realpath(base), launchMode: "hook", wrapLauncher: "/fixture/wrap.sh", wrapProfiles: {}, guard: "/fixture/guard" };
   const installation = path.join(root, "installation.json");
   await atomicJson(installation, saved);
   const policyFile = path.join(cwd, ".safehouse");
   await fs.writeFile(policyFile, "# retained policy\n");
-  await atomicJson(receiptPath("existing"), { digest: "prepared-digest", preparedAt: "2026-11-12", daemonAccess: false });
+  await atomicJson(receiptPath("existing"), { provider: "pi", digest: "prepared-digest", preparedAt: "2026-11-12", daemonAccess: false });
+  await atomicJson(path.join(root, "agents", `${hash("existing")}.route.json`), { agentId: "existing", provider: "pi", route: "wrap" });
   const canonical = await fs.realpath(cwd);
   const access = path.join(root, "workspaces", `${hash(canonical)}.daemon-access.json`);
   await atomicJson(access, { cwd: canonical, enabled: false });
@@ -79,7 +81,7 @@ test("availability detects executable lifecycle without changing workspace or ag
     assert.equal(current.configured, true);
   }
   assert.deepEqual(await Promise.all(protectedFiles.map(file => fs.readFile(file, "utf8"))), before);
-  assert.equal(running[0].agent.provider, "safehouse-pi");
+  assert.equal(running[0].agent.provider, "pi");
   process.env.PATH = "/nonexistent-fixture-path";
   assert.equal((await host()).availability, "available", "saved executable works outside PATH");
   assert.equal((await status(paseo, "workspace")).configured, true);

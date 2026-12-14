@@ -24,7 +24,6 @@ import {
   routeCreation,
   setWorkspaceRouting,
   setup,
-  variant,
   prepareOpening,
   status,
   reload,
@@ -124,27 +123,10 @@ test(
     const canonicalHome = await fs.realpath(home);
     await atomicJson(path.join(home, "config.json"), {
       daemon: { listen: "127.0.0.1:45678" },
-      plugins: { "paseo-safehouse": { path: base } },
+      pluginsEnabled: true, plugins: { "paseo-safehouse": { path: base, enabled: true, required: true } },
     });
-    const entry = {
-      extends: "pi",
-      label: "Pi · Safehouse",
-      command: ["/fixture/safehouse", "--", "/fixture/pi"],
-      env: {},
-      paseoTools: { enabled: false },
-    };
     const entries = {
-      [variant("pi")]: entry,
-      [variant("codex")]: {
-        ...entry,
-        extends: "codex",
-        label: "Codex · Safehouse",
-      },
-      [variant("claude")]: {
-        ...entry,
-        extends: "claude",
-        label: "Claude · Safehouse",
-      },
+      pi: {}, codex: {}, claude: {}, "codex-custom": { extends: "codex" }, "claude-custom": { extends: "claude" },
     };
     const binary = path.join(await fs.realpath(base), "safehouse");
     await fs.writeFile(binary, "#!/bin/sh\nprintf 'Fixture\\nSupported values: ssh\\n--trust-workdir-config\\n'\n", { mode: 0o700 });
@@ -155,13 +137,12 @@ test(
       home: canonicalHome,
       port: 45678,
       source: await fs.realpath(base),
-      entries,
+      launchMode: "hook", wrapLauncher: "/fixture/launch.sh", wrapProfiles: {},
       guard: "/fixture/guard.sb",
     });
     const plugins = { peer: { enabled: true } };
     const pluginsBefore = structuredClone(plugins);
-    const requestedCatalogs: string[] = [];
-    const running = [{ agent: { id: "existing", workspaceId: "fixture", provider: "safehouse-pi", providerOptions: { keep: true } } }];
+    const running = [{ agent: { id: "existing", workspaceId: "fixture", provider: "pi", providerOptions: { keep: true } } }];
     const runningBefore = JSON.stringify(running);
     const paseo = {
       workspaces: {
@@ -176,10 +157,7 @@ test(
         }),
       },
       providers: {
-        listModels: async (provider: string) => {
-          requestedCatalogs.push(provider);
-          return { models: [{ id: "fixture/model", isDefault: true }] };
-        },
+        snapshot: async () => ({ entries: Object.keys(entries).map(provider => ({ provider, launchWrap: true })) }),
       },
     } as unknown as Parameters<typeof routeCreation>[1];
     const workspaces: string[] = [];
@@ -202,7 +180,7 @@ test(
     );
     const noHeader = { ...paseo, workspaces: { ref() { throw new Error("No workspace exists yet"); } } } as unknown as typeof paseo;
     const firstLaunch = await routeCreation({ config: { cwd: workspaces[0], provider: "pi", model: "chosen" } }, noHeader);
-    assert.equal(firstLaunch.config.provider, "safehouse-pi");
+    assert.equal(firstLaunch.config.provider, "pi");
     assert.equal(firstLaunch.config.model, "chosen");
     assert.equal(await readSource(workspaces[0]), null);
     await assert.rejects(fs.access(path.join(root, "workspaces")));
@@ -222,16 +200,15 @@ test(
       { config: { cwd: workspaces[0], provider: "pi" } },
       paseo,
     );
-    assert.equal(routed.config.provider, variant("pi"));
-    assert.equal(routed.config.model, "fixture/model");
-    assert.deepEqual(requestedCatalogs, ["pi"]);
+    assert.equal(routed.config.provider, "pi");
+    assert.equal(routed.config.model, undefined);
     await t.test("explicit MCP creation preserves external authority", async () => {
       const mcpServers = { peer: { type: "http" as const, url: "http://127.0.0.1:41800/mcp" } };
-      for (const provider of ["pi", variant("pi")]) {
+      for (const provider of ["pi"]) {
         const result = await routeCreation({ config: {
           cwd: workspaces[0], provider, model: "fixture/model", mcpServers,
         } }, paseo);
-        assert.equal(result.config.provider, "safehouse-pi");
+        assert.equal(result.config.provider, "pi");
         assert.equal(result.config.mcpServers, mcpServers);
         assert.deepEqual(result.config.mcpServers, { peer: { type: "http", url: "http://127.0.0.1:41800/mcp" } });
       }
@@ -246,7 +223,7 @@ test(
           .map((approval_policy) => ({ sandbox_mode, approval_policy,
             features: { multi_agent: true }, model_reasoning_effort: "low" }))),
     ];
-    for (const provider of ["codex", variant("codex")]) {
+    for (const provider of ["codex", "codex-custom"]) {
       for (const modeId of [undefined, "auto", "read-only", "full-access"]) {
         for (const providerOptions of options) {
           const request: Parameters<typeof routeCreation>[0] = {
@@ -255,7 +232,7 @@ test(
           const original = structuredClone(request);
           const codex = await routeCreation(request, paseo);
           assert.equal(codex.config.modeId, "full-access");
-          assert.equal(codex.config.provider, variant("codex"));
+          assert.equal(codex.config.provider, provider);
           assert.equal(codex.config.model, "fixture/model");
           assert.deepEqual(codex.config.providerOptions, {
             ...providerOptions, sandbox_mode: "danger-full-access", approval_policy: "never",
@@ -265,7 +242,7 @@ test(
         }
       }
     }
-    for (const provider of ["pi", variant("pi")]) {
+    for (const provider of ["pi"]) {
       const providerOptions = { sandbox_mode: "read-only", approval_policy: "untrusted", features: { example: true } };
       const result = await routeCreation(
         { config: { cwd: workspaces[0], provider, modeId: "auto", model: "fixture/model", providerOptions } }, paseo,
@@ -274,14 +251,14 @@ test(
       assert.equal(result.config.providerOptions, providerOptions);
       assert.deepEqual(result.config.providerOptions, { sandbox_mode: "read-only", approval_policy: "untrusted", features: { example: true } });
     }
-    for (const provider of ["claude", variant("claude")]) {
+    for (const provider of ["claude", "claude-custom"]) {
       for (const modeId of [undefined, "default", "plan", "acceptEdits", "auto", "bypassPermissions"]) {
         const providerOptions = { allowedTools: ["Read"], disallowedTools: ["WebFetch"] };
         const request = { config: { cwd: workspaces[0], provider, modeId, model: "fixture/model", providerOptions } };
         const original = structuredClone(request);
         const result = await routeCreation(request, paseo);
         assert.equal(result.config.modeId, "bypassPermissions");
-        assert.equal(result.config.provider, variant("claude"));
+        assert.equal(result.config.provider, provider);
         assert.equal(result.config.model, "fixture/model");
         assert.deepEqual(result.config.providerOptions, providerOptions);
         assert.deepEqual(request, original);
@@ -299,7 +276,7 @@ test(
     await fs.writeFile(path.join(workspaces[0], ".safehouse"), "# changed\n");
     assert.equal(
       (await routeCreation(codexRequest, paseo)).config.provider,
-      variant("codex"),
+      "codex",
     );
     await fs.writeFile(
       path.join(workspaces[0], ".safehouse"),
@@ -319,8 +296,8 @@ test(
     for (const provider of ["claude", "codex", "pi"]) {
       const ordinary = { config: { cwd: workspaces[0], provider, modeId: "default", model: "fixture/model", providerOptions: { keep: true } } };
       assert.equal(await routeCreation(ordinary, paseo), ordinary);
-      const explicit = await routeCreation({ config: { ...ordinary.config, provider: variant(provider) } }, paseo);
-      assert.equal(explicit.config.provider, variant(provider));
+      const explicit = await routeCreation({ ...ordinary, metadata: { "paseo-safehouse.launch": true } }, paseo);
+      assert.equal(explicit.config.provider, provider);
       assert.equal(explicit.config.modeId, provider === "claude" ? "bypassPermissions" : provider === "codex" ? "full-access" : "default");
     }
     const alias = path.join(base, "alias");
@@ -333,14 +310,14 @@ test(
     assert.equal((await status(secondClient, workspaces[0])).routingEnabled, false);
     assert.equal((await status(secondClient, workspaces[1])).routingEnabled, true);
     assert.equal(await routeCreation(codexRequest, secondClient), codexRequest);
-    assert.equal((await routeCreation({ config: { ...codexRequest.config, provider: variant("codex") } }, paseo)).config.provider, variant("codex"));
+    assert.equal((await routeCreation({ ...codexRequest, metadata: { "paseo-safehouse.launch": true } }, paseo)).config.provider, "codex");
     await fs.writeFile(path.join(workspaces[0], ".safehouse"), "invalid=policy\n");
     assert.equal(await routeCreation(codexRequest, paseo), codexRequest);
     assert.equal((await status(paseo, workspaces[0])).state, "off");
     assert.match((await status(paseo, workspaces[0])).error!, /unsupported setting/);
     await fs.writeFile(path.join(workspaces[0], ".safehouse"), originalPolicy);
     await setWorkspaceRouting(paseo, workspaces[0], true);
-    assert.equal((await routeCreation(codexRequest, paseo)).config.provider, variant("codex"));
+    assert.equal((await routeCreation(codexRequest, paseo)).config.provider, "codex");
     assert.equal(JSON.stringify(entries), originalProviders);
     assert.equal(JSON.stringify(running), runningBefore);
     assert.equal(await fs.readFile(path.join(workspaces[0], ".safehouse"), "utf8"), originalPolicy);
@@ -351,27 +328,16 @@ test(
     }
     await setWorkspaceRouting(paseo, workspaces[0], false);
     await setWorkspaceRouting(paseo, workspaces[0], true);
-    const originalEntry = entries[variant("codex")];
-    entries[variant("codex")] = {
-      ...originalEntry,
-      command: ["/fixture/codex"],
-    };
-    await assert.rejects(
-      routeCreation(codexRequest, paseo),
-      /configuration changed/,
-    );
-    assert.equal(codexRequest.config.modeId, "auto");
-    entries[variant("codex")] = originalEntry;
     await setWorkspaceRouting(paseo, workspaces[0], false);
     const opening = (cwd: string, id: string) => ({
       agentId: id,
       workspaceId: null,
-      provider: variant("pi"),
+      provider: "pi",
       cwd,
       reason: "create" as const,
       purpose: "interactive" as const,
       background: false,
-      metadata: {},
+      metadata: { "paseo-safehouse.route": "wrap" },
       title: null,
       labels: {},
       tools: [],
@@ -384,6 +350,7 @@ test(
       for (const reason of ["create", "resume"] as const) {
         for (const purpose of ["interactive", "history"] as const) {
           const request = { ...opening(workspaces[0], `peer-${reason}-${purpose}`), reason, purpose, mcpServers, tools };
+          await prepareOpening(opening(workspaces[0], request.agentId), paseo);
           const result = await prepareOpening(request, paseo);
           assert.equal(result.mcpServers, mcpServers);
           assert.equal(result.tools, tools);
@@ -410,20 +377,20 @@ test(
     assert.equal(first.env.SAFEHOUSE_ADD_DIRS, "");
     await fs.rm(path.join(workspaces[0], ".safehouse"));
     assert.equal((await status(paseo, workspaces[0])).state, "off");
-    assert.equal((await routeCreation({ config: { ...codexRequest.config, provider: variant("codex") } }, paseo)).config.provider, variant("codex"));
+    assert.equal((await routeCreation({ ...codexRequest, metadata: { "paseo-safehouse.launch": true } }, paseo)).config.provider, "codex");
     const ordinary = {
       config: { cwd: workspaces[0], provider: "pi", model: "fixture/model" },
     };
     assert.equal(await routeCreation(ordinary, paseo), ordinary);
     await setWorkspaceRouting(paseo, workspaces[0], true);
-    assert.equal((await routeCreation(ordinary, paseo)).config.provider, variant("pi"));
+    assert.equal((await routeCreation(ordinary, paseo)).config.provider, "pi");
     assert.equal((await status(paseo, workspaces[0])).state, "ready");
-    const ordinaryOpening = { ...opening(workspaces[0], "ordinary"), provider: "pi", reason: "resume" as const };
+    const ordinaryOpening = { ...opening(workspaces[0], "ordinary"), provider: "pi", reason: "resume" as const, metadata: {} };
     assert.equal(await prepareOpening(ordinaryOpening, paseo), ordinaryOpening);
     const resumed = await prepareOpening({ ...opening(workspaces[0], "agent-0"), reason: "resume" }, paseo);
     assert.equal(resumed.agentId, "agent-0");
-    assert.equal(resumed.provider, variant("pi"));
-    running.push({ agent: { id: "agent-0", workspaceId: workspaces[0], provider: "safehouse-pi", providerOptions: { keep: true } } });
+    assert.equal(resumed.provider, "pi");
+    running.push({ agent: { id: "agent-0", workspaceId: workspaces[0], provider: "pi", providerOptions: { keep: true } } });
     assert.equal((await status(paseo, workspaces[0])).agents[0].changed, false);
     await t.test("status repairs UI locators without lifecycle writes or receipt dependence", async () => {
       const metadata: Record<string, unknown> = { unrelated: "keep" }, patches: unknown[] = [];
@@ -452,7 +419,7 @@ test(
     await fs.rm(path.join(workspaces[0], ".safehouse"));
     let reloads = 0;
     const reloadPaseo = { ...paseo, agents: { ...paseo.agents, ref: () => ({
-      workspaceId: workspaces[0], refresh: async () => {}, current: () => ({ provider: variant("pi") }), reload: async () => { reloads++; },
+      workspaceId: workspaces[0], refresh: async () => {}, current: () => ({ provider: "pi" }), reload: async () => { reloads++; },
     }) } } as unknown as typeof paseo;
     await setWorkspaceRouting(paseo, workspaces[0], false);
     await reload(reloadPaseo, workspaces[0], "agent-0");
@@ -492,12 +459,12 @@ test(
     await fs.rm(sourceFile);
     assert.equal(
       (await prepareOpening(opening(workspaces[1], "agent-1"), paseo)).provider,
-      variant("pi"),
+      "pi",
     );
     await fs.rm(path.join(root, "installation.json"));
     assert.equal((await status(paseo, workspaces[0])).state, "setup");
     assert.equal((await status(paseo, workspaces[0])).policySource, "defaults");
-    await assert.rejects(routeCreation(ordinary, noHeader), /Repair the reported problem and retry/);
+    await assert.rejects(routeCreation(ordinary, noHeader), /SAFEHOUSE_SETUP_REQUIRED/);
     await setWorkspaceRouting(paseo, workspaces[0], true);
     assert.equal((await status(paseo, workspaces[0])).state, "setup");
     assert.equal((await status(paseo, workspaces[0])).routingEnabled, true);
@@ -604,80 +571,6 @@ test("paths with edge whitespace are rejected instead of trimmed", async (t) => 
   assert.throws(() => renderPolicy({ ...emptyPolicy(), readWrite: ["/a\u00a0"] }), /whitespace: "\/a\\u00a0"$/);
   await assert.rejects(prepareSnapshot(root, { ...policy, readWrite: ["/a\ufeff"] }), /whitespace: "\/a\\ufeff"$/);
   assert.equal(renderPolicy({ ...emptyPolicy(), readWrite: ["/a b"] }), "# Safehouse access for this workspace.\nadd-dirs=/a b\n");
-});
-
-test("setup wraps configured providers, preserves ordinary entries and rejects drift", { skip: process.platform !== "darwin" }, async (t) => {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), "safehouse-setup-"));
-  const previousHome = process.env.PASEO_HOME;
-  process.env.PASEO_HOME = base;
-  t.after(async () => {
-    if (previousHome === undefined) delete process.env.PASEO_HOME;
-    else process.env.PASEO_HOME = previousHome;
-    await fs.rm(base, { recursive: true, force: true });
-  });
-  await atomicJson(path.join(base, "config.json"), { daemon: { listen: "127.0.0.1:45678" }, plugins: { "paseo-safehouse": { path: base } } });
-  const providers: Record<string, any> = {
-    copilot: { command: [process.execPath, "two words"], env: { BASE: "yes" }, disallowedTools: ["base-tool"], options: { key: "base" } },
-    custom: { extends: "copilot", label: "Custom", env: { CUSTOM: "yes" }, disallowedTools: ["custom-tool"], models: [{ id: "fixture", label: "Fixture" }] },
-    generic: { extends: "acp", label: "Generic", command: [process.execPath, "quote's", "$(touch forbidden)"] },
-    plugin: { command: [process.execPath] },
-    customClaude: { extends: "claude", command: [process.execPath], label: "Custom Claude" },
-  };
-  const originals = JSON.parse(JSON.stringify(providers));
-  const paseo = {
-    workspaces: { ref: () => ({ refresh: async () => ({ workspaceDirectory: base }) }) },
-    agents: { list: async () => ({ entries: [] }) },
-    providers: { listModels: async () => ({ models: [] }) },
-    config: { get: async () => ({ config: { providers } }), patch: async (patch: any) => Object.assign(providers, patch.providers) },
-  } as unknown as Parameters<typeof setup>[0];
-  await setup(paseo);
-  for (const id of Object.keys(originals)) assert.deepEqual(providers[id], originals[id]);
-  assert.equal(providers["safehouse-custom"].extends, "copilot");
-  assert.deepEqual(providers["safehouse-custom"].disallowedTools, ["custom-tool"]);
-  assert.deepEqual(providers["safehouse-custom"].models, originals.custom.models);
-  assert.equal(providers["safehouse-generic"].extends, "acp");
-  assert.equal(providers["safehouse-plugin"], undefined);
-  await fs.writeFile(path.join(base, ".safehouse"), "");
-  const request = { config: { cwd: base, provider: "custom", model: "fixture", modeId: "auto", providerOptions: { own: true } } };
-  for (const provider of ["customClaude", "safehouse-customClaude"]) {
-    const original = { config: { ...request.config, provider, providerOptions: { disallowedTools: ["WebFetch"] } } };
-    const before = structuredClone(original);
-    const routed = await routeCreation(original, paseo);
-    assert.equal(routed.config.provider, "safehouse-customClaude");
-    assert.equal(routed.config.modeId, "bypassPermissions");
-    assert.equal(routed.config.model, "fixture");
-    assert.deepEqual(routed.config.providerOptions, original.config.providerOptions);
-    assert.deepEqual(original, before);
-  }
-  const modelLess = await routeCreation({ config: { cwd: base, provider: "generic" } }, paseo);
-  assert.equal(modelLess.config.provider, "safehouse-generic");
-  assert.equal(modelLess.config.model, undefined);
-  assert.equal((await status(paseo, "fixture")).unavailable.plugin, "plugin is not supported by Safehouse yet; disable automatic Safehouse to run it unsandboxed.");
-  const result = await routeCreation(request, paseo);
-  assert.equal(result.config.provider, "safehouse-custom");
-  assert.deepEqual(result.config.providerOptions, { own: true });
-  assert.equal(result.config.modeId, "auto");
-  // A host without a provider snapshot reports no launch-wrap support, so only the refusal text changes.
-  for (const extra of [{}, { requirePlugin: false }])
-    await assert.rejects(routeCreation({ config: { ...request.config, provider: "plugin" }, ...extra } as any, paseo), /^SafehouseLaunchError: plugin is not supported by Safehouse yet; disable automatic Safehouse to run it unsandboxed\.$/);
-  providers.added = { extends: "acp", label: "Added", command: [process.execPath] };
-  await assert.rejects(routeCreation({ config: { cwd: base, provider: "added" } }, paseo), /Refresh providers.*Disable automatic Safehouse/);
-  await assert.rejects(routeCreation({ config: { cwd: base, provider: "opencode" } }, paseo), /explicit command array.*Disable automatic Safehouse/);
-  await assert.rejects(routeCreation({ config: { cwd: base, provider: "custom" } }, paseo), /No model.*custom.*Disable automatic Safehouse/);
-  await fs.writeFile(path.join(base, ".safehouse"), "invalid=setting");
-  await assert.rejects(routeCreation(request, paseo), /unsupported setting.*Disable automatic Safehouse/);
-  await fs.rm(path.join(base, ".safehouse"));
-  assert.equal((await routeCreation({ config: { ...request.config, provider: "safehouse-custom" } }, paseo)).config.provider, "safehouse-custom");
-  await fs.writeFile(path.join(base, ".safehouse"), "");
-  const review = await preview(paseo, base, "# reviewed");
-  const revision = (await status(paseo, "fixture")).revision;
-  await assert.rejects(save(paseo, base, "# reviewed", revision, "wrong-digest"), /Resolved access changed/);
-  assert.equal(await readSource(base), "");
-  await save(paseo, base, "# reviewed", revision, review.digest);
-  assert.equal(await readSource(base), "# reviewed");
-  providers.copilot.env.BASE = "changed";
-  await assert.rejects(routeCreation(request, paseo), /Refresh providers/);
-  assert.equal(request.config.provider, "custom");
 });
 
 test("RPC contracts construct through the SDK and routing requires a boolean", async () => {

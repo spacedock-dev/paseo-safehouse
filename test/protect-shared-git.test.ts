@@ -27,7 +27,7 @@ test('Protect shared git settings is one choice per repository, narrows only lin
   }
   for (const dir of [wt, wt2]) await git(main, 'worktree', 'add', '-q', '--detach', dir);
   const common = path.join(main, '.git'), port = 45681;
-  await fs.writeFile(path.join(home, 'config.json'), JSON.stringify({ daemon: { listen: `127.0.0.1:${port}` }, plugins: { 'paseo-safehouse': { path: process.cwd() } } }));
+  await fs.writeFile(path.join(home, 'config.json'), JSON.stringify({ daemon: { listen: `127.0.0.1:${port}` }, pluginsEnabled: true, plugins: { 'paseo-safehouse': { path: process.cwd(), enabled: true, required: true } } }));
   let config: any = { providers: { probe: { extends: 'acp', command: [process.execPath], paseoTools: { enabled: true } } } };
   const agents: any[] = [];
   const paseo: any = {
@@ -35,16 +35,17 @@ test('Protect shared git settings is one choice per repository, narrows only lin
     workspaces: { ref: (id: string) => ({ refresh: async () => ({ workspaceDirectory: id }) }) },
     agents: { list: async () => ({ entries: agents.map(agent => ({ agent })) }), ref: () => ({}) },
   };
+  paseo.providers = { snapshot: async () => ({ entries: [{ provider: 'probe', launchWrap: true }] }) };
   await service.setup(paseo);
   const set = (service as any).setProtectSharedGit as (paseo: unknown, workspaceId: string, enabled: boolean) => Promise<{ enabled: boolean }>;
   const status = async (cwd: string) => await service.status(paseo, cwd) as any;
   const open = async (cwd: string, agentId: string) => {
-    if (!agents.some(agent => agent.id === agentId)) agents.push({ id: agentId, provider: 'safehouse-probe', workspaceId: cwd });
-    const result: any = await service.prepareOpening({ agentId, provider: 'safehouse-probe', cwd, reason: 'create', env: {}, tools: [], mcpServers: {} } as any, paseo);
+    if (!agents.some(agent => agent.id === agentId)) agents.push({ id: agentId, provider: 'probe', workspaceId: cwd });
+    const result: any = await service.prepareOpening({ agentId, provider: 'probe', cwd, reason: 'create', purpose: 'interactive', metadata: { 'paseo-safehouse.route': 'wrap' }, env: {}, tools: [], mcpServers: {} } as any, paseo);
     const snapshot = await fs.readFile(path.join(result.env.SAFEHOUSE_WORKDIR, '.safehouse'), 'utf8');
     const receipt = JSON.parse(await fs.readFile(service.receiptPath(agentId), 'utf8'));
     const access = snapshot.includes(`add-dirs=${common}\n`) ? 'write' : snapshot.includes(`add-dirs-ro=${common}\n`) ? 'read' : 'none';
-    return { env: result.env, common: access, digest: receipt.digest as string, protectSharedGit: receipt.protectSharedGit };
+    return { env: result.env, wrap: result.wrap, common: access, digest: receipt.digest as string, protectSharedGit: receipt.protectSharedGit };
   };
   // The 0.5.1 preparation digest for a workspace without daemon access.
   const releasedDigest = async (cwd: string) => {
@@ -73,7 +74,7 @@ test('Protect shared git settings is one choice per repository, narrows only lin
   const unprotected = await open(wt, 'agent-wt');
   assert.deepEqual([unprotected.common, unprotected.protectSharedGit, unprotected.digest], ['write', false, await releasedDigest(wt)]);
   // The agent cannot change the setting from inside the sandbox.
-  const launch = config.providers['safehouse-probe'].command;
+  const launch = [...unprotected.wrap, process.execPath];
   const writeRecord = `const fs=require('node:fs');try{fs.mkdirSync(${JSON.stringify(path.dirname(record))},{recursive:true});fs.writeFileSync(${JSON.stringify(record)},'{}');console.log('allowed')}catch(e){console.log(e.code)}`;
   assert.equal((await run(launch[0], [...launch.slice(1), '-e', writeRecord], { cwd: wt, env: { ...process.env, ...unprotected.env }, timeout: 45000 })).stdout.trim(), 'EPERM');
 

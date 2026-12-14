@@ -44,10 +44,7 @@ export const statusRpc = defineRpc({
     policyValid: z.boolean(),
     error: z.string().nullable(),
     unavailable: z.record(z.string(), z.string()),
-    // The per-daemon experimental wrap setting; null when its file is invalid.
-    experimentalWrap: z.boolean().nullable(),
-    // Whether any provider on this host has Paseo's per-session launch wrapper; the setting has no effect without one.
-    launchWrapHost: z.boolean(),
+    pluginRequired: z.boolean(),
     features: z.array(z.string()),
     agents: z.array(
       z.object({
@@ -70,11 +67,6 @@ export const routingRpc = defineRpc({
   input: workspace.extend({ enabled: z.boolean() }),
   output: z.object({ enabled: z.boolean() }),
 });
-export const experimentalWrapRpc = defineRpc({
-  name: "safehouse.set-experimental-wrap",
-  input: z.object({ enabled: z.boolean() }),
-  output: z.object({ enabled: z.boolean() }),
-});
 export const daemonAccessRpc = defineRpc({
   name: "safehouse.set-daemon-access",
   input: workspace.extend({ enabled: z.boolean(), revision: z.string() }),
@@ -87,9 +79,7 @@ export const protectSharedGitRpc = defineRpc({
 });
 export const setupRpc = defineRpc({
   name: "safehouse.setup",
-  input: z.object({
-    piCatalogExtensions: z.array(z.string().min(1)).optional(),
-  }),
+  input: z.object({}),
   output: z.object({ providers: z.array(z.string()) }),
 });
 export const previewRpc = defineRpc({

@@ -7,16 +7,15 @@ The sandbox reduces the damage that a mistaken command can cause outside the wor
 For example, an agent can edit project files while the sandbox denies access to files outside the permitted locations.
 The policy defines the exact limits. Network access is part of the default policy.
 
-The Mac that runs the Paseo daemon must have Paseo and Agent Safehouse installed.
+The Mac that runs the Paseo daemon must have Paseo 0.21 or later and Agent Safehouse installed.
 If Safehouse is missing, the plugin shows installation guidance for that Mac.
 
 ## Start an agent
 
-1. Open the **Safehouse** panel.
-2. Select **Refresh providers**.
-3. Select your workspace, provider, and model in the normal Paseo picker.
-4. On Paseo 0.16, select **On** or **Off** beside the lock in the composer.
-5. Start an agent.
+1. Mark Safehouse **Required** in Paseo Settings → Plugins.
+2. Open the **Safehouse** panel and select **Set up launch wrapping**.
+3. Select your workspace, provider, and model in the Paseo picker.
+4. Choose **On** or **Off** beside the lock in the composer and start the agent.
 
 Each new draft starts with Safehouse On, including the first agent in a workspace.
 Off starts that agent without Safehouse.
@@ -31,15 +30,12 @@ Claude uses `bypassPermissions`. Codex uses Full Access with approvals disabled.
 Pi has no selectable permission mode. Its built-in tools already run without this approval flow.
 Safehouse still enforces the process limits. Extensions and custom hooks can ask questions or apply their own controls.
 
-On Paseo 0.15, the workspace header controls Safehouse for future agents.
-Callers without a composer choice use the saved workspace default.
-The Safehouse panel contains that default on both versions.
-Explicit Safehouse providers always use the sandbox.
-Existing agents keep their provider and stored permission settings.
+Callers without a composer choice use the saved workspace default from the Safehouse panel.
+Agents use their original provider ID. Existing wrapped agents keep their sandbox on reopen.
 
 ## View an agent's access
 
-On Paseo 0.16, a Safehouse session has a lock in its composer.
+A Safehouse session has a lock in its composer.
 The lock opens the Safehouse panel for that session's workspace.
 Its status describes the policy prepared for the session.
 It also identifies a changed policy or a missing launch record.
@@ -112,41 +108,16 @@ Reload the selected Safehouse agent.
 On also gives agents the native Paseo tools, including the browser tools when Paseo enables them. Treat On as authority over the whole daemon and every logged-in session in the Paseo browser, which all workspaces share.
 External services and proxy routes retain their separate authority.
 
-When an account-switching plugin selects a Claude or Codex account home at least two levels below the daemon home, a new Safehouse session can read and write only that home, even with daemon access Off. Links in the account home do not reach other daemon files. After an update, select **Refresh providers**.
+When an account-switching plugin selects a Claude or Codex account home at least two levels below the daemon home, a new Safehouse session can read and write only that home, even with daemon access Off. Links in the account home do not reach other daemon files. After an update, select **Set up launch wrapping**.
 
 One new agent can get daemon access without changing the workspace setting: create it with the label `paseo-safehouse.paseo-access=daemon`, for example `paseo run --label paseo-safehouse.paseo-access=daemon`. The choice is fixed at creation; later label or metadata changes do not change it, and the agent's workers do not inherit it. Daemon access includes the native Paseo tools as described above. `browser_upload` can pass the browser a host file through a workspace symlink.
 
-## Experimental: plugin-supplied providers
+## Supported providers
 
-Paseo plugins can supply their own providers, for example Antigravity.
-Safehouse cannot make a Safehouse version of these providers.
-On a Paseo host with a per-session launch wrapper, Safehouse can wrap each session of such a provider when the session opens.
+Safehouse wraps agent launches for providers that support Paseo's launch hook, including Claude, Codex, Pi, and Antigravity.
+Paseo does provider discovery and other host operations outside the agent process.
 
-This route has a limitation.
-Current Paseo hosts cannot require Safehouse to stay active for a wrapped agent.
-If the Safehouse plugin is disabled, removed or fails, the next open of a wrapped agent starts its provider without Safehouse.
-Paseo shows no error when this occurs.
-
-For this reason, the route is Off by default. To use it:
-
-1. Open the **Safehouse** panel.
-2. Read the limitation under **Experimental: sandbox plugin-supplied providers**.
-3. Select **Turn on experimental wrap**.
-
-The setting applies to new agents on this daemon.
-Agents created while it was On keep the wrap when you turn it Off.
-Keep **Allow Paseo daemon access** Off for wrapped agents. Paseo's host terminal tools run outside the wrap.
-
-While the setting is Off, Safehouse does not wrap these providers.
-On Paseo 0.16 and later, the Safehouse choice in the composer shows Off, and On is not available.
-Its tooltip shows "Safehouse unavailable for" the provider and the reason before you send.
-In the narrow layout, the Safehouse row in the composer's sheet shows the same text and Off.
-The agent then starts without Safehouse.
-Other callers, such as the Paseo 0.15 workspace header, get a creation error. On a host with the launch wrapper, the error names the setting.
-On a host without the launch wrapper, such as Paseo 0.17.1, Safehouse cannot run these providers, and the composer shows that reason.
-The panel then shows that the setting needs a Paseo version with the launch wrapper, and does not offer **Turn on experimental wrap**.
-
-A stricter guarantee needs changes in Paseo itself (`plugin-required-active`).
-With that change, Paseo would refuse to open a wrapped agent while Safehouse is inactive.
-Safehouse will set that requirement on each wrapped agent when Paseo provides it.
-Until then, this route stays experimental.
+Reopen existing wrapped sessions after you run setup.
+For an older session with a generated safehouse-prefixed provider ID, choose **Fork in a new tab** on a completed turn.
+In the fork, select the original Paseo provider and Safehouse **On** before sending.
+Paseo stops the daemon if a required Safehouse plugin fails. Intentionally disabling or removing Safehouse clears that requirement.
