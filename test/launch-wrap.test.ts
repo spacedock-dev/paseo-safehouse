@@ -19,7 +19,7 @@ const host = hostServer
 const routeKey = "paseo-safehouse.route";
 const unsupported = (id: string) =>
   new RegExp(`^SafehouseLaunchError: ${id} is not supported by Safehouse yet; disable automatic Safehouse to run it unsandboxed\\.$`);
-async function fixture(t: test.TestContext, snapshot?: () => Promise<unknown>) {
+async function fixture(t: test.TestContext, snapshot?: () => Promise<unknown>, { setUp = true } = {}) {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "safehouse-wrap-")));
   const previousHome = process.env.PASEO_HOME;
   process.env.PASEO_HOME = base;
@@ -50,7 +50,7 @@ async function fixture(t: test.TestContext, snapshot?: () => Promise<unknown>) {
     providers: { listModels: async () => ({ models: [{ id: "small", isDefault: true }] }), ...(snapshot ? { snapshot } : {}) },
     config: { get: async () => ({ config: { providers } }), patch: async (patch: any) => Object.assign(providers, patch.providers) },
   } as unknown as Parameters<typeof setup>[0];
-  await setup(paseo);
+  if (setUp) await setup(paseo);
   await fs.writeFile(path.join(base, ".safehouse"), "");
   const open = (agentId: string, provider: string, reason: string, metadata?: Record<string, unknown>) => ({
     agentId, workspaceId: "fixture", provider, cwd: base, reason, purpose: "interactive", title: null,
@@ -168,21 +168,40 @@ test("a wrapped session keeps its route across reload, workspace Off and provide
 });
 
 test("setup creates one hook launcher and leaves provider configuration untouched", { skip: process.platform !== "darwin" }, async (t) => {
-  const { base, paseo, providers, open } = await fixture(t, supporting);
+  const { base, paseo, providers } = await fixture(t, supporting);
   assert.deepEqual(Object.keys(providers).sort(), ["claude", "codex", "pi"]);
-  const saved = path.join(base, "safehouse", "installation.json");
-  const installation = JSON.parse(await fs.readFile(saved, "utf8"));
+  const installation = JSON.parse(await fs.readFile(path.join(base, "safehouse", "installation.json"), "utf8"));
   assert.equal(installation.launchMode, "hook");
   assert.equal(Object.hasOwn(installation, "entries"), false);
   assert.equal((await fs.readdir(path.dirname(installation.wrapLauncher))).length, 1);
   await setWorkspaceRouting(paseo, "fixture", true);
-  const ordinary = await routeCreation({ config: { cwd: base, provider: "pi" } }, paseo);
-  assert.equal(ordinary.config.provider, "pi");
-  const { launchMode: _, ...older } = installation;
+  assert.equal((await routeCreation({ config: { cwd: base, provider: "pi" } }, paseo)).config.provider, "pi");
+});
+
+test("the first sandboxed launch on a Required daemon with no record sets up launch wrapping", { skip: process.platform !== "darwin" }, async (t) => {
+  const { base, paseo, open } = await fixture(t, supporting, { setUp: false });
+  const saved = path.join(base, "safehouse", "installation.json");
+  await assert.rejects(fs.access(saved), { code: "ENOENT" });
+  const routed = await routeCreation({ config: { cwd: base, provider: "pi" } }, paseo);
+  const prepared = await prepareOpening(open("first-launch", "pi", "create", routed.metadata), paseo);
+  assert.equal(prepared.wrap?.[0], "/bin/sh");
+  const installation = JSON.parse(await fs.readFile(saved, "utf8"));
+  assert.equal(installation.launchMode, "hook");
+  assert.equal(prepared.wrap?.[1], installation.wrapLauncher);
+  await fs.access(installation.wrapLauncher);
+  assert.equal((await status(paseo, "fixture")).configured, true);
+});
+
+test("a pre-0.6.0 record is replaced on the first sandboxed open", { skip: process.platform !== "darwin" }, async (t) => {
+  const { base, paseo, open } = await fixture(t, supporting);
+  const saved = path.join(base, "safehouse", "installation.json");
+  const { launchMode: _, wrapLauncher: __, wrapProfiles: ___, ...older } = JSON.parse(await fs.readFile(saved, "utf8"));
   await atomicJson(saved, older);
-  await assert.rejects(prepareOpening(open("old-setup", "pi", "create", ordinary.metadata), paseo), /SETUP_REQUIRED/);
-  await setup(paseo);
-  assert.ok((await prepareOpening(open("old-setup", "pi", "create", ordinary.metadata), paseo)).wrap);
+  const routed = await routeCreation({ config: { cwd: base, provider: "pi" } }, paseo);
+  const prepared = await prepareOpening(open("old-setup", "pi", "create", routed.metadata), paseo);
+  const installation = JSON.parse(await fs.readFile(saved, "utf8"));
+  assert.equal(installation.launchMode, "hook");
+  assert.equal(prepared.wrap?.[1], installation.wrapLauncher);
 });
 
 test("the wrap launcher runs Safehouse around the literal harness argv in a prepared snapshot only", { skip: process.platform !== "darwin" }, async (t) => {
