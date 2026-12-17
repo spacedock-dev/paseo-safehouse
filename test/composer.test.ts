@@ -259,19 +259,37 @@ test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exc
       assert.equal(state[3].routingEnabled, true); assert.equal(state[8], "unsaved policy"); assert.equal(state[11], true);
       const texts = (node: any): string[] => !node ? [] : Array.isArray(node) ? node.flatMap(texts) : typeof node === "string" ? [node]
         : [...(node.props?.accessibilityLabel ? [node.props.accessibilityLabel] : []), ...texts(node.props?.children)];
-      const requiredPanel = (pluginRequired: boolean, extra: Record<string, unknown> = {}) => {
+      const nodes = (node: any): any[] => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(nodes) : [node, ...nodes(node.props?.children)];
+      const panelTree = (pluginRequired: boolean, extra: Record<string, unknown> = {}) => {
         state = [false, false, "", { ...panelStatus, pluginRequired, ...extra }, "", "", "", false, "unsaved policy", "", "file", true];
         stateIndex = 0;
-        return texts(panel.Component({ workspaceId: "workspace", theme: { colors: {} }, layout: { compact: false } })).join("");
+        return panel.Component({ workspaceId: "workspace", theme: { colors: {} }, layout: { compact: false } });
       };
-      assert.match(requiredPanel(false), /paseo plugin require paseo-safehouse/);
-      assert.doesNotMatch(requiredPanel(true), /paseo plugin require paseo-safehouse/);
-      // The panel is grouped into titled sections and keeps the statements that change a decision.
-      const full = requiredPanel(true, { gitCommonDir: "/repository/.git", protectSharedGit: false, daemonHome: "/daemon" });
-      for (const title of ["Status", "Workspace default", "Shared git settings", "Paseo daemon access", "Access policy", "Agents"])
+      const requiredPanel = (pluginRequired: boolean, extra: Record<string, unknown> = {}) => texts(panelTree(pluginRequired, extra)).join("");
+      // Needs-you first: one callout for the first problem, none when healthy.
+      assert.match(requiredPanel(false), /Mark Safehouse Required.*paseo plugin require paseo-safehouse/);
+      assert.doesNotMatch(requiredPanel(true), /paseo plugin require paseo-safehouse|Mark Safehouse Required|Install Agent Safehouse/);
+      const missing = requiredPanel(false, { availability: "unavailable" });
+      assert.match(missing, /Install Agent Safehouse/); assert.doesNotMatch(missing, /Mark Safehouse Required/);
+      // Rows carry the controls, and the two statements that change a decision stay visible beside them.
+      const fullTree = panelTree(true, { gitCommonDir: "/repository/.git", protectSharedGit: false, daemonHome: "/daemon" });
+      const full = texts(fullTree).join("");
+      for (const title of ["New agents", "Workspace default", "Shared git settings", "Paseo daemon access", "Access policy", "Agents"])
         assert.ok(full.includes(title), title);
-      assert.match(full, /Daemon access is all-or-none/);
-      assert.match(full, /runs in later git commands outside Safehouse/);
+      const all = nodes(fullTree);
+      const labelled = (label: string) => all.find((node) => node.props?.accessibilityLabel === label);
+      assert.equal(labelled("Allow Paseo daemon access")?.props.accessibilityRole, "checkbox");
+      assert.equal(labelled("Allow shared git writes"), undefined, "the current git choice has no button");
+      assert.equal(labelled("Protect shared git settings")?.props.accessibilityRole, "button");
+      const shown = (node: any): string[] => !node ? [] : Array.isArray(node) ? node.flatMap(shown) : typeof node === "string" ? [node]
+        : node.props?.label === "Details" ? [] : shown(node.props?.children);
+      const visible = shown(fullTree).join("");
+      assert.match(visible, /All-or-none: with On, an agent can operate this whole daemon and run commands outside Safehouse/);
+      assert.match(visible, /git hooks or settings an agent writes run later outside Safehouse/);
+      // Explanations sit behind Details disclosures, collapsed by default.
+      const disclosures = all.filter((node) => node.props?.label === "Details");
+      assert.ok(disclosures.length >= 3, "each section has its details");
+      for (const disclosure of disclosures) assert.ok(!disclosure.props.defaultOpen, disclosure.props.accessibilityLabel);
       assert.doesNotMatch(full, /Set up launch wrapping/);
     }
     if (mode === "rpc-failure") {
