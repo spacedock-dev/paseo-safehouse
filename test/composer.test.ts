@@ -259,13 +259,20 @@ test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exc
       assert.equal(state[3].routingEnabled, true); assert.equal(state[8], "unsaved policy"); assert.equal(state[11], true);
       const texts = (node: any): string[] => !node ? [] : Array.isArray(node) ? node.flatMap(texts) : typeof node === "string" ? [node]
         : [...(node.props?.accessibilityLabel ? [node.props.accessibilityLabel] : []), ...texts(node.props?.children)];
-      const requiredPanel = (pluginRequired: boolean) => {
-        state = [false, false, "", { ...panelStatus, pluginRequired }, "", "", "", false, "unsaved policy", "", "file", true];
+      const requiredPanel = (pluginRequired: boolean, extra: Record<string, unknown> = {}) => {
+        state = [false, false, "", { ...panelStatus, pluginRequired, ...extra }, "", "", "", false, "unsaved policy", "", "file", true];
         stateIndex = 0;
         return texts(panel.Component({ workspaceId: "workspace", theme: { colors: {} }, layout: { compact: false } })).join("");
       };
       assert.match(requiredPanel(false), /paseo plugin require paseo-safehouse/);
       assert.doesNotMatch(requiredPanel(true), /paseo plugin require paseo-safehouse/);
+      // The panel is grouped into titled sections and keeps the statements that change a decision.
+      const full = requiredPanel(true, { gitCommonDir: "/repository/.git", protectSharedGit: false, daemonHome: "/daemon" });
+      for (const title of ["Status", "Workspace default", "Shared git settings", "Paseo daemon access", "Access policy", "Agents"])
+        assert.ok(full.includes(title), title);
+      assert.match(full, /Daemon access is all-or-none/);
+      assert.match(full, /runs in later git commands outside Safehouse/);
+      assert.doesNotMatch(full, /Set up launch wrapping/);
     }
     if (mode === "rpc-failure") {
       rpcFails = false; intervals[0](); await new Promise(resolve => setImmediate(resolve));

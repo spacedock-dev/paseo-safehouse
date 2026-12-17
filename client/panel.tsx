@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
   useRpc,
@@ -159,44 +159,37 @@ export function SafehousePanel({
     setDirty(true);
     setReviewed(null);
   }
+  // A titled card. The summary is the current state; the first child is the one action that changes it.
+  function section(title: string, summary: string, children: ReactNode) {
+    return (
+      <View style={{ gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 16 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+          <Text style={{ ...text, fontSize: 16, fontWeight: "600" }}>{title}</Text>
+          <Text style={text}>{summary}</Text>
+        </View>
+        {children}
+      </View>
+    );
+  }
+  const row = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 };
+  const editable = !!data && data.availability === "available" && !!data.pluginRequired;
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.surface0 }}
       contentContainerStyle={{
         padding: layout.compact ? 16 : 24,
-        gap: 18,
+        gap: 16,
         maxWidth: 850,
         width: "100%",
         alignSelf: "center",
       }}
     >
-      <View style={{ gap: 5 }}>
-        <Text style={{ ...text, fontSize: 23, fontWeight: "500" }}>
-          Safehouse
-        </Text>
-        <Text style={muted}>
-          {data ? headerLabel(data.state) : "Checking workspace…"}
-        </Text>
-        <Text selectable style={muted}>
-          {data?.cwd}
-        </Text>
+      <View style={{ gap: 4 }}>
+        <Text style={{ ...text, fontSize: 23, fontWeight: "500" }}>Safehouse</Text>
+        <Text selectable style={muted}>{data?.cwd ?? "Checking workspace…"}</Text>
       </View>
-      <Text style={muted}>
-        Applies to new agents in this workspace across clients. Explicit Safehouse providers always use Safehouse. Existing agents keep their provider.
-      </Text>
-      <Text style={muted}>
-        Safehouse limits the agent process and its children. Additional MCP
-        services can provide access outside that sandbox.
-      </Text>
-      <Text style={muted}>
-        Plugin providers such as Antigravity use Safehouse only when the host can wrap their sessions. Unless the host requires this plugin, this also needs the experimental setting below. Keep daemon access Off for them. Discovery and host checks run outside the sandbox.
-      </Text>
       {error || routingError ? (
-        <Text
-          accessibilityRole="alert"
-          style={{ color: colors.statusDanger }}
-          selectable
-        >
+        <Text accessibilityRole="alert" style={{ color: colors.statusDanger }} selectable>
           {error || routingError}
         </Text>
       ) : null}
@@ -205,136 +198,119 @@ export function SafehousePanel({
           {message}
         </Text>
       ) : null}
-      {data?.error ? (
-        <Text style={{ color: colors.statusDanger }} selectable>
-          {data.error}
-        </Text>
-      ) : null}
       {!data ? (
         <Text style={muted}>Loading workspace…</Text>
       ) : data.platform !== "darwin" ? (
         <Text style={muted}>A macOS daemon host is required.</Text>
       ) : (
         <>
-          <View style={{ gap: 8 }}>
+          {section("Status", headerLabel(data.state), <>
             {data.availability !== "available" ? <>
-              <Text style={text}>Install or repair Agent Safehouse on the Mac that runs the Paseo daemon.</Text>
-              <Text selectable style={muted}>{data.availabilityError}</Text>
+              <Text style={text}>Install Agent Safehouse on the Mac that runs the Paseo daemon, then select Check again.</Text>
               <Text selectable style={text}>brew install eugene1g/safehouse/agent-safehouse</Text>
-              <Text style={muted}>The daemon must find safehouse through its PATH. A terminal can use a different PATH. After changing the daemon's PATH, relaunch the daemon through its normal launcher so it receives the new environment. Then select Check again.</Text>
-              {button("Installation instructions", () => void action(async () => { await openExternalUrl(installationUrl); }))}
-            </> : null}
-            <Text style={muted}>Automatic Safehouse: {data.routingEnabled ? "On" : "Off"}. Detection keeps this saved choice and existing agents unchanged.</Text>
-            {button(data.routingEnabled ? "Disable workspace default" : "Enable workspace default", () => void action(async () => {
-              await setRouting({ workspaceId, enabled: !data.routingEnabled });
-              routingErrors.delete(workspaceId);
-              setRoutingError("");
-              setMessage("Workspace default saved. Explicit draft choices and existing agents keep their settings.");
-            }))}
-            {button("Check again", () => void action(async () => {}))}
-            {Object.entries(data.unavailable).map(([provider, reason]) => (
-              <Text key={provider} selectable style={muted}>{provider}: {reason}</Text>
-            ))}
-            {data.pluginRequired ? null : <>
-              <Text style={muted}>Mark Safehouse Required in Paseo Settings → Plugins before launching sandboxed agents.</Text>
+              <Text selectable style={muted}>{data.availabilityError}</Text>
+              <Text style={muted}>The daemon finds safehouse through its own PATH, which can differ from a terminal's. After changing it, relaunch the daemon.</Text>
+            </> : !data.pluginRequired ? <>
+              <Text style={text}>Mark Safehouse Required in Paseo Settings → Plugins before starting sandboxed agents, or run:</Text>
               <Text selectable style={text}>paseo plugin require paseo-safehouse</Text>
-            </>}
-          </View>
-          {data.gitCommonDir ? <View style={{ gap: 8 }}>
-            <Text style={{ ...text, fontWeight: "500" }}>Git worktree</Text>
-            <Text selectable style={muted}>This workspace is a linked git worktree. All checkouts of this repository share the git folder {data.gitCommonDir}. That folder holds the git settings and hooks for every checkout.</Text>
-            <Text style={muted}>Protect shared git settings: {data.protectSharedGit === null ? "the saved choice is unreadable or invalid, so protection applies. Choose again." : data.protectSharedGit ? "On." : "Off."} The choice applies to every worktree of this repository, for new Safehouse agents and reloaded agents.</Text>
-            <Text style={text}>With Off, agents can commit, switch branches and fetch. Code that an agent puts in the shared git hooks or settings runs in later git commands outside Safehouse, in this checkout and in the other checkouts of this repository. An ordinary repository checkout has the same exposure, because its .git folder is inside the workspace.</Text>
-            <Text style={muted}>With On, the shared git folder is read-only. Agents can read history, status and diffs. Git commands that write, such as git add, git commit, git switch, git stash, git fetch and git tag, fail with "Operation not permitted". Run these commands outside Safehouse.</Text>
-            {[true, false].filter((enabled) => data.protectSharedGit !== enabled).map((enabled) => (
-              <View key={String(enabled)}>
-                {button(enabled ? "Protect shared git settings" : "Allow shared git writes", () => void action(async () => {
-                  await setProtectSharedGit({ workspaceId, enabled });
-                  setMessage("Saved for every worktree of this repository. Reload an existing Safehouse agent to apply this change.");
-                }))}
-              </View>
+            </> : <Text style={muted}>Agents started with Safehouse On run inside Safehouse.</Text>}
+            {data.error ? <Text selectable style={{ color: colors.statusDanger }}>{data.error}</Text> : null}
+            <View style={row}>
+              {button("Check again", () => void action(async () => {}))}
+              {data.availability !== "available"
+                ? button("Installation instructions", () => void action(async () => { await openExternalUrl(installationUrl); }))
+                : null}
+            </View>
+            {Object.entries(data.unavailable).map(([provider, reason]) => (
+              <Text key={provider} selectable style={muted}>Not in Safehouse: {provider}, {reason}.</Text>
             ))}
-          </View> : null}
-          <View style={{ gap: 8 }}>
-            <Pressable accessibilityRole="checkbox" accessibilityLabel="Allow Paseo daemon access"
-              accessibilityState={{ checked: accessDraft }} disabled={busy}
-              onPress={() => { setAccessDraft(!accessDraft); setAccessDirty(true); }}>
-              <Text style={text}>{accessDraft ? "☑" : "☐"} Allow Paseo daemon access</Text>
-            </Pressable>
-            <Text style={muted}>Saved: {data.daemonAccess ? "On" : "Off"}. Applies to future Safehouse processes in this workspace; ordinary agents remain ordinary.</Text>
-            <Text selectable style={muted}>Local daemon: {data.daemonHome}</Text>
-            <Text style={text}>Daemon access is all-or-none. It is not limited to this workspace or one child agent. The daemon can operate other workspaces and agents and execute outside this sandbox. Allow access only when you intend to give the agent that authority.</Text>
-            <Text style={muted}>Off blocks direct access to this local daemon from newly prepared Safehouse processes. Other services, proxy/relay routes and work already delegated to the daemon can retain authority. On gives CLI/API access and the native Paseo tools, including browser tools when Paseo enables them. Treat On as authority over the whole daemon and the logged-in sessions in the Paseo browser.</Text>
+            <Text style={muted}>Safehouse limits the agent process and its children. The Paseo daemon, provider discovery and MCP services keep their own access.</Text>
+          </>)}
+          {section("Workspace default", data.routingEnabled ? "On" : "Off", <>
+            <View style={row}>
+              {button(data.routingEnabled ? "Disable workspace default" : "Enable workspace default", () => void action(async () => {
+                await setRouting({ workspaceId, enabled: !data.routingEnabled });
+                routingErrors.delete(workspaceId);
+                setRoutingError("");
+                setMessage("Workspace default saved. Explicit draft choices and existing agents keep their settings.");
+              }))}
+            </View>
+            <Text style={muted}>The starting choice for new agents in this workspace. Each draft can change it. Existing agents keep theirs.</Text>
+          </>)}
+          {data.gitCommonDir ? section("Shared git settings",
+            data.protectSharedGit === null ? "Invalid, protected" : data.protectSharedGit ? "Protected" : "Writable", <>
+            <View style={row}>
+              {[true, false].filter((enabled) => data.protectSharedGit !== enabled).map((enabled) => (
+                <View key={String(enabled)}>
+                  {button(enabled ? "Protect shared git settings" : "Allow shared git writes", () => void action(async () => {
+                    await setProtectSharedGit({ workspaceId, enabled });
+                    setMessage("Saved for every worktree of this repository. Reload an existing Safehouse agent to apply this change.");
+                  }))}
+                </View>
+              ))}
+            </View>
+            {data.protectSharedGit === null ? <Text style={muted}>The saved choice is unreadable, so protection applies. Choose again.</Text> : null}
+            <Text style={text}>Writable: agents can commit, switch branches and fetch. Code an agent puts in the shared git hooks or settings runs in later git commands outside Safehouse, in every checkout of this repository.</Text>
+            <Text style={muted}>Protected: the shared git folder is read-only. Git commands that write, such as add, commit, switch, stash, fetch and tag, fail; run them outside Safehouse.</Text>
+            <Text selectable style={muted}>Applies to every worktree sharing {data.gitCommonDir}, for new and reloaded agents. An ordinary checkout has the same exposure as Writable, because its .git folder is in the workspace.</Text>
+          </>) : null}
+          {section("Paseo daemon access", data.daemonAccess ? "On" : "Off", <>
+            <View style={{ ...row, alignItems: "center" }}>
+              <Pressable accessibilityRole="checkbox" accessibilityLabel="Allow Paseo daemon access"
+                accessibilityState={{ checked: accessDraft }} disabled={busy}
+                onPress={() => { setAccessDraft(!accessDraft); setAccessDirty(true); }}>
+                <Text style={text}>{accessDraft ? "☑" : "☐"} Allow Paseo daemon access</Text>
+              </Pressable>
+              {button("Save daemon access", () => void action(async () => {
+                try {
+                  await saveDaemonAccess({ workspaceId, enabled: accessDraft, revision: accessRevision });
+                  setAccessDirty(false);
+                  setMessage("Saved. Reload an existing Safehouse agent to apply this change.");
+                } catch (e) {
+                  const next = await refresh();
+                  setAccessRevision(next.daemonAccessRevision);
+                  throw e;
+                }
+              }), !accessDirty || !data.daemonAccessRevision)}
+            </View>
             {accessDirty && accessRevision !== data.daemonAccessRevision ? <Text style={muted}>Saved choice changed in another client. Your draft is retained.</Text> : null}
-            {button("Save daemon access", () => void action(async () => {
-              try {
-                await saveDaemonAccess({ workspaceId, enabled: accessDraft, revision: accessRevision });
-                setAccessDirty(false);
-                setMessage("Saved. Reload an existing Safehouse agent to apply this change.");
-              } catch (e) {
-                const next = await refresh();
-                setAccessRevision(next.daemonAccessRevision);
-                throw e;
-              }
-            }), !accessDirty || !data.daemonAccessRevision)}
-            <Text style={muted}>Saving does not restart agents. Running processes and detached descendants keep their prepared access until replaced.</Text>
-            <Text selectable style={muted}>With On, run paseo agent ls. Diagnostic: paseo agent ls --home {JSON.stringify(data.daemonHome)}</Text>
-          </View>
-          <Text style={muted}>
-            {data.policySource === "defaults"
-              ? "Safehouse defaults. No .safehouse file. The workspace is writable. Safehouse’s built-in access and plugin protections apply. Saving a policy is optional."
-              : data.policySource === null ? "Repair the workspace policy file before reviewing or saving access." : "The workspace .safehouse file supplies access."}
-            {data.routingEnabled ? " Safehouse is on for new agents by default." : " Automatic routing is off."}
-          </Text>
-          {data.availability !== "available" || !data.pluginRequired ? null : (
-            <>
+            <Text style={text}>Daemon access is all-or-none. With On, an agent gets the Paseo CLI, API and tools, so it can operate every workspace and agent on this daemon, execute outside this sandbox, and use the logged-in sessions in the Paseo browser. Keep it Off for plugin providers such as Antigravity.</Text>
+            <Text style={muted}>Off blocks direct access to this daemon from new Safehouse processes. Other services, relay routes and work already delegated to the daemon keep their authority. A change applies when an agent starts or reloads; running processes keep their current access until then.</Text>
+            <Text selectable style={muted}>Daemon: {data.daemonHome}. With On, check with paseo agent ls --home {JSON.stringify(data.daemonHome)}</Text>
+          </>)}
+          {section("Access policy",
+            data.policySource === "defaults" ? "Defaults" : data.policySource === "file" ? "Workspace .safehouse" : "Needs repair",
+            !editable ? <Text style={muted}>Available once Safehouse is installed and Required.</Text> : <>
               <Text style={muted}>
-                The workspace has read and write access. Additional grants
-                extend Safehouse’s built-in system, network, toolchain, and
-                harness access.
-              </Text>
-              <Text style={muted}>
-                Codex uses Full Access automatically, with no Codex approval
-                prompts. Safehouse enforces the workspace policy.
+                {data.policySource === "defaults"
+                  ? "No .safehouse file. The workspace is writable, with Safehouse's built-in system, network, toolchain and harness access. Add grants below only if agents need them."
+                  : data.policySource === null ? "Repair the workspace policy file before reviewing or saving access." : "The workspace .safehouse file supplies access."}
+                {" "}Codex runs in Full Access with no approval prompts; Safehouse enforces this policy.
               </Text>
               {source === null ? null : source === "defaults" ? (
                 <View style={{ gap: 14 }}>
                   {(["readOnly", "readWrite"] as const).map((kind) => (
                     <View key={kind} style={{ gap: 5 }}>
-                      <Text style={text}>
-                        {kind === "readOnly"
-                          ? "Read-only directories"
-                          : "Writable directories"}
-                      </Text>
+                      <Text style={text}>{kind === "readOnly" ? "Read-only directories" : "Writable directories"}</Text>
                       <TextInput
-                        accessibilityLabel={
-                          kind === "readOnly"
-                            ? "Read-only directories"
-                            : "Writable directories"
-                        }
+                        accessibilityLabel={kind === "readOnly" ? "Read-only directories" : "Writable directories"}
                         multiline
                         placeholder="One directory per line"
                         placeholderTextColor={colors.foregroundMuted}
                         value={draft[kind].join("\n")}
-                        onChangeText={(value) =>
-                          edit({ ...draft, [kind]: value.split("\n") })
-                        }
+                        onChangeText={(value) => edit({ ...draft, [kind]: value.split("\n") })}
                         style={input}
                       />
                     </View>
                   ))}
                   <Text style={text}>Optional capabilities</Text>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
+                  <View style={row}>
                     {data.features.map((feature) => (
                       <Pressable
                         key={feature}
                         accessibilityRole="checkbox"
                         accessibilityLabel={feature}
-                        accessibilityState={{
-                          checked: draft.enable.includes(feature),
-                        }}
+                        accessibilityState={{ checked: draft.enable.includes(feature) }}
                         onPress={() =>
                           edit({
                             ...draft,
@@ -343,16 +319,9 @@ export function SafehousePanel({
                               : [...draft.enable, feature],
                           })
                         }
-                        style={{
-                          padding: 10,
-                          borderWidth: 1,
-                          borderColor: colors.border,
-                          borderRadius: 7,
-                        }}
+                        style={{ padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 7 }}
                       >
-                        <Text style={text}>
-                          {draft.enable.includes(feature) ? "☑" : "☐"} {feature}
-                        </Text>
+                        <Text style={text}>{draft.enable.includes(feature) ? "☑" : "☐"} {feature}</Text>
                       </Pressable>
                     ))}
                   </View>
@@ -363,109 +332,67 @@ export function SafehousePanel({
                     placeholder="One profile path per line"
                     placeholderTextColor={colors.foregroundMuted}
                     value={draft.profiles.join("\n")}
-                    onChangeText={(value) =>
-                      edit({ ...draft, profiles: value.split("\n") })
-                    }
+                    onChangeText={(value) => edit({ ...draft, profiles: value.split("\n") })}
                     style={input}
                   />
                 </View>
               ) : (
-                <View style={{ gap: 8 }}>
-                  <Text style={text}>Workspace .safehouse</Text>
-                  <TextInput
-                    accessibilityLabel="Workspace policy"
-                    multiline
-                    value={raw}
-                    onChangeText={(value) => {
-                      setRaw(value);
-                      setDirty(true);
-                      setReviewed(null);
-                    }}
-                    style={{
-                      ...input,
-                      minHeight: 170,
-                      fontFamily: "monospace",
-                    }}
-                  />
-                </View>
+                <TextInput
+                  accessibilityLabel="Workspace policy"
+                  multiline
+                  value={raw}
+                  onChangeText={(value) => {
+                    setRaw(value);
+                    setDirty(true);
+                    setReviewed(null);
+                  }}
+                  style={{ ...input, minHeight: 170, fontFamily: "monospace" }}
+                />
               )}
               {dirty && data.revision !== revision ? (
                 <Text style={{ color: colors.statusDanger }}>
                   The policy changed on disk. Your draft is preserved. Review access again before saving.
                 </Text>
               ) : null}
-              {button(
-                "Review access",
-                () =>
-                  void action(async () => {
-                    const candidate =
-                      source === "defaults"
-                        ? renderPolicy({
-                            ...draft,
-                            readOnly: draft.readOnly.filter((x) => x.trim()),
-                            readWrite: draft.readWrite.filter((x) => x.trim()),
-                            profiles: draft.profiles.filter((x) => x.trim()),
-                          })
-                        : raw;
-                    setDirty(true);
-                    setRevision(data.revision);
-                    const result = await preview({
-                      workspaceId,
-                      raw: candidate,
-                    });
-                    setReviewed({ ...result, raw: candidate, revision: data.revision });
-                  }),
-                data.policySource === null || source === null,
-              )}
+              <View style={row}>
+                {button(
+                  "Review access",
+                  () =>
+                    void action(async () => {
+                      const candidate =
+                        source === "defaults"
+                          ? renderPolicy({
+                              ...draft,
+                              readOnly: draft.readOnly.filter((x) => x.trim()),
+                              readWrite: draft.readWrite.filter((x) => x.trim()),
+                              profiles: draft.profiles.filter((x) => x.trim()),
+                            })
+                          : raw;
+                      setDirty(true);
+                      setRevision(data.revision);
+                      const result = await preview({ workspaceId, raw: candidate });
+                      setReviewed({ ...result, raw: candidate, revision: data.revision });
+                    }),
+                  data.policySource === null || source === null,
+                )}
+              </View>
               {reviewed ? (
-                <View
-                  style={{
-                    gap: 9,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    padding: 16,
-                    borderRadius: 10,
-                  }}
-                >
-                  <Text style={{ ...text, fontWeight: "500" }}>
-                    Review resolved access
-                  </Text>
-                  <Text selectable style={text}>
-                    Read only:{" "}
-                    {reviewed.readOnly.join(", ") ||
-                      "No additional directories"}
-                  </Text>
-                  <Text selectable style={text}>
-                    Read and write:{" "}
-                    {reviewed.readWrite.join(", ") ||
-                      "No additional directories"}
-                  </Text>
-                  <Text style={text}>
-                    Capabilities: {reviewed.enable.join(", ") || "None"}
-                  </Text>
+                <View style={{ gap: 9, borderWidth: 1, borderColor: colors.border, padding: 16, borderRadius: 10 }}>
+                  <Text style={{ ...text, fontWeight: "500" }}>Review resolved access</Text>
+                  <Text selectable style={text}>Read only: {reviewed.readOnly.join(", ") || "No additional directories"}</Text>
+                  <Text selectable style={text}>Read and write: {reviewed.readWrite.join(", ") || "No additional directories"}</Text>
+                  <Text style={text}>Capabilities: {reviewed.enable.join(", ") || "None"}</Text>
                   {reviewed.profiles.map((profile) => (
                     <View key={profile.path} style={{ gap: 5 }}>
-                      <Text selectable style={text}>
-                        {profile.path}
-                      </Text>
-                      <Text
-                        selectable
-                        style={{ ...muted, fontFamily: "monospace" }}
-                      >
-                        {profile.content}
-                      </Text>
+                      <Text selectable style={text}>{profile.path}</Text>
+                      <Text selectable style={{ ...muted, fontFamily: "monospace" }}>{profile.content}</Text>
                     </View>
                   ))}
                   {button(
                     "Save policy",
                     () =>
                       void action(async () => {
-                        await save({
-                          workspaceId,
-                          raw: reviewed.raw,
-                          revision: reviewed.revision,
-                          digest: reviewed.digest,
-                        });
+                        await save({ workspaceId, raw: reviewed.raw, revision: reviewed.revision, digest: reviewed.digest });
                         setDirty(false);
                         setReviewed(null);
                         const current = await refresh();
@@ -479,46 +406,37 @@ export function SafehousePanel({
                   )}
                 </View>
               ) : null}
-              <View style={{ gap: 10 }}>
-                <Text style={{ ...text, fontWeight: "500" }}>Agents</Text>
-                {data.agents.length === 0 ? (
+            </>)}
+          {section("Agents", `${data.agents.length} in Safehouse`, <>
+            {data.agents.length === 0 ? (
+              <Text style={muted}>No Safehouse agents in this workspace.</Text>
+            ) : (
+              data.agents.map((agent) => (
+                <View key={agent.id} style={{ gap: 6, paddingVertical: 4 }}>
+                  <Text style={text}>{agent.title}</Text>
                   <Text style={muted}>
-                    No Safehouse agents in this workspace.
+                    {agent.preparedAt ? "Policy prepared " + agent.preparedAt : "No policy preparation record"}
+                    {` · daemon access ${agent.daemonAccess === null ? "unknown" : agent.daemonAccess ? "On" : "Off"}`}
+                    {agent.paseoAccess === "daemon" ? " · daemon access for this agent" : ""}
+                    {agent.protectSharedGit ? " · git read-only" : ""}
+                    {!data.policyValid ? " · current policy unavailable" : agent.changed ? " · Changed / Reload required" : ""}
                   </Text>
-                ) : (
-                  data.agents.map((agent) => (
-                    <View key={agent.id} style={{ gap: 7, paddingVertical: 8 }}>
-                      <Text style={text}>{agent.title}</Text>
-                      <Text style={muted}>
-                        {agent.preparedAt
-                          ? "Policy prepared " + agent.preparedAt
-                          : "No policy preparation record"}
-                        {` · daemon access ${agent.daemonAccess === null ? "unknown" : agent.daemonAccess ? "On" : "Off"}`}
-                        {agent.paseoAccess === "daemon" ? " · daemon access for this agent" : ""}
-                        {agent.protectSharedGit ? " · git read-only" : ""}
-                        {!data.policyValid ? " · current policy unavailable" : agent.changed ? " · Changed / Reload required" : ""}
-                      </Text>
-                      {button(
-                        "Reload " + agent.title,
-                        () =>
-                          void action(async () => {
-                            await reload({ workspaceId, agentId: agent.id });
-                            setMessage(
-                              "Agent reloaded. The conversation is preserved.",
-                            );
-                          }),
-                        !data.policyValid,
-                      )}
-                    </View>
-                  ))
-                )}
-              </View>
-              <Text style={muted}>
-                Reload interrupts the selected agent’s active turn. Policy
-                preparation is not runtime verification.
-              </Text>
-            </>
-          )}
+                  <View style={row}>
+                    {button(
+                      "Reload " + agent.title,
+                      () =>
+                        void action(async () => {
+                          await reload({ workspaceId, agentId: agent.id });
+                          setMessage("Agent reloaded. The conversation is preserved.");
+                        }),
+                      !data.policyValid,
+                    )}
+                  </View>
+                </View>
+              ))
+            )}
+            <Text style={muted}>Reload interrupts the agent's active turn. Policy preparation is not runtime verification.</Text>
+          </>)}
         </>
       )}
     </ScrollView>
