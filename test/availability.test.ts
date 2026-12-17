@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import contribute from "../index.server";
-import { status, setWorkspaceRouting, receiptPath } from "../server/service";
+import { status, setWorkspaceRouting, receiptPath, setup } from "../server/service";
 import { atomicJson, hash } from "../server/policy";
 
 const help = "#!/bin/sh\nprintf 'Safehouse fixture\\nSupported values: ssh\\n--trust-workdir-config\\n'\n";
@@ -46,11 +46,10 @@ test("availability detects executable lifecycle without changing workspace or ag
   assert.equal(current.availability, "missing");
   assert.equal((await host()).availability, "missing");
   await fs.writeFile(binary, help, { mode: 0o700 });
-  assert.equal((await status(paseo, "workspace")).state, "setup");
-  const saved = { binary, features: [], version: "fixture", home: await fs.realpath(home), port: 45678,
-    source: await fs.realpath(base), launchMode: "hook", wrapLauncher: "/fixture/wrap.sh", wrapProfiles: {}, guard: "/fixture/guard" };
+  assert.equal((await status(paseo, "workspace")).state, "ready", "the next sandboxed launch sets up a Required daemon");
+  assert.equal((await status(paseo, "workspace")).configured, false);
+  await setup(paseo);
   const installation = path.join(root, "installation.json");
-  await atomicJson(installation, saved);
   const policyFile = path.join(cwd, ".safehouse");
   await fs.writeFile(policyFile, "# retained policy\n");
   await atomicJson(receiptPath("existing"), { provider: "pi", digest: "prepared-digest", preparedAt: "2026-11-12", daemonAccess: false });
@@ -91,7 +90,7 @@ test("availability detects executable lifecycle without changing workspace or ag
   process.env.PATH = replacement;
   await fs.rm(binary);
   assert.equal((await host()).availability, "available");
-  assert.equal((await status(paseo, "workspace")).configured, false, "replacement needs explicit provider refresh");
+  assert.equal((await status(paseo, "workspace")).configured, false, "the next sandboxed launch adopts the replacement");
   process.env.PATH = bin;
   await fs.writeFile(binary, help, { mode: 0o600 });
   assert.equal((await host()).availability, "missing", "non-executable file cannot supply Safehouse");

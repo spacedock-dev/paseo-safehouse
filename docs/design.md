@@ -13,7 +13,7 @@ The policy file and its custom profiles are trusted inputs for each new process.
 Invalid directives, unavailable paths, and unsupported capabilities fail rather than fall back to an ordinary launch.
 
 The panel offers **Review access** to inspect or edit directory grants, capabilities, and custom profiles.
-**Set up launch wrapping** remains available after setup. The panel lists unavailable providers and their reasons.
+The panel lists unavailable providers and their reasons.
 **Save policy** writes the source file after preview and a check for concurrent edits.
 Existing policy bytes remain unchanged unless the user edits them.
 Default access includes the writable workspace and Safehouse’s built-in system, toolchain, network, temporary-directory, and harness access.
@@ -59,7 +59,7 @@ Older and mixed hosts retain this header:
 | Saved Off choice                    | Safehouse Off         | Enable automatic Safehouse   |
 | Valid policy and ready providers    | Safehouse On          | Inspect or edit access       |
 | Invalid policy or unreadable inputs | Safehouse error       | Show the specific error      |
-| Provider setup required             | Safehouse setup       | Set up launch wrapping          |
+| Plugin not Required                 | Safehouse setup       | Mark Safehouse Required         |
 | Non-macOS host                      | Safehouse unavailable | Explain the host requirement |
 
 The header describes automatic routing. Its menu changes the workspace choice or opens the policy panel. The panel shows error details.
@@ -105,7 +105,7 @@ It runs the existing bounded help command to require policy support. Non-macOS h
 A saved executable that fails its help check remains unusable until repaired or explicitly replaced through provider refresh.
 
 A usable saved path remains available outside PATH.
-A replacement at another path requires **Set up launch wrapping** before the saved launchers are configured.
+When the saved path is no longer executable, the next sandboxed launch sets up again with the `safehouse` on the daemon PATH.
 Detection preserves installation records, policies, workspace choices, receipts, and running agents.
 The panel retains unsaved edits during polling and **Check again**.
 
@@ -123,6 +123,10 @@ The operator can intentionally disable or remove a required plugin. Those action
 
 1. Setup writes a shared launch wrapper, guard, and provider profiles to the protected Safehouse state.
    It writes the installation record after those files exist. The setup RPC does not update the provider registry.
+   Every sandboxed create, opening, reload and policy review checks the record first. The record is current when it names this daemon's home, port and plugin path,
+   its saved `safehouse` is executable, and the launcher, guard and profiles that this version renders exist at the saved paths.
+   Otherwise, on a daemon where the plugin is Required, the call runs setup and continues. Setup runs one at a time per daemon, and a waiting call reuses a record that became current.
+   Without Required, the call is refused and nothing is written. Status and availability checks never write. A setup failure refuses the launch with its cause.
 2. The create hook preserves the original provider and model. It validates the current workspace policy and checks the provider snapshot for launch-wrap support.
    A sandboxed create requires the daemon's Safehouse plugin to be enabled and required. A create with Safehouse Off keeps its configuration.
 3. The opening hook checks required status again. It records the agent's wrap route and returns a launch wrapper with the prepared policy environment.
@@ -233,7 +237,7 @@ The opening hook cannot see these values, because Paseo runs opening hooks in pl
 A failure stops the launch with exit 78 and names the variable. The launcher passes the values unchanged. It writes the grants to `account-<pid>.sb` in the protected snapshot and appends that profile after the snapshot's Off deny and before the fixed guard, so plugin state stays denied. An `--add-dirs` grant would lose to the Off deny.
 The grant does not follow links. A link inside the home reaches its target only when policy already allows the target. With Off, links to shared files elsewhere in the daemon home stay denied; a switcher that keeps shared files there needs daemon access On.
 The two-level rule stops a grant of the whole home or of Paseo's top-level state. It does not identify every directory that Paseo owns: a trusted source that names a directory such as `<home>/agents/<name>` receives that subtree. Values come only from provider configuration, Paseo and enabled plugins.
-Each launch reads the values at that opening, so a new session after a switch gets only the new home. Running sessions keep their grant. Existing installations require **Set up launch wrapping**; older launchers drop the account variables.
+Each launch reads the values at that opening, so a new session after a switch gets only the new home. Running sessions keep their grant. The next sandboxed launch after an update replaces older launchers, which drop the account variables.
 
 ### Provider discovery
 

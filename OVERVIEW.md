@@ -13,9 +13,10 @@ If Safehouse is missing, the plugin shows installation guidance for that Mac.
 ## Start an agent
 
 1. Mark Safehouse **Required** in Paseo Settings → Plugins.
-2. Open the **Safehouse** panel and select **Set up launch wrapping**.
-3. Select your workspace, provider, and model in the Paseo picker.
-4. Choose **On** or **Off** beside the lock in the composer and start the agent.
+2. Select your workspace, provider, and model in the Paseo picker.
+3. Choose **On** or **Off** beside the lock in the composer and start the agent.
+
+The first agent with Safehouse On sets up launch wrapping on the daemon. There is no separate setup step.
 
 Each new draft starts with Safehouse On, including the first agent in a workspace.
 Off starts that agent without Safehouse.
@@ -108,7 +109,7 @@ Reload the selected Safehouse agent.
 On also gives agents the native Paseo tools, including the browser tools when Paseo enables them. Treat On as authority over the whole daemon and every logged-in session in the Paseo browser, which all workspaces share.
 External services and proxy routes retain their separate authority.
 
-When an account-switching plugin selects a Claude or Codex account home at least two levels below the daemon home, a new Safehouse session can read and write only that home, even with daemon access Off. Links in the account home do not reach other daemon files. After an update, select **Set up launch wrapping**.
+When an account-switching plugin selects a Claude or Codex account home at least two levels below the daemon home, a new Safehouse session can read and write only that home, even with daemon access Off. Links in the account home do not reach other daemon files.
 
 One new agent can get daemon access without changing the workspace setting: create it with the label `paseo-safehouse.paseo-access=daemon`, for example `paseo run --label paseo-safehouse.paseo-access=daemon`. The choice is fixed at creation; later label or metadata changes do not change it, and the agent's workers do not inherit it. Daemon access includes the native Paseo tools as described above. `browser_upload` can pass the browser a host file through a workspace symlink.
 
@@ -117,7 +118,6 @@ One new agent can get daemon access without changing the workspace setting: crea
 Safehouse wraps agent launches for providers that support Paseo's launch hook, including Claude, Codex, Pi, and Antigravity.
 Paseo does provider discovery and other host operations outside the agent process.
 
-Reopen existing wrapped sessions after you run setup.
 For an older session with a generated safehouse-prefixed provider ID, choose **Fork in a new tab** on a completed turn.
 In the fork, select the original Paseo provider and Safehouse **On** before sending.
 Paseo stops the daemon if a required Safehouse plugin fails. Intentionally disabling or removing Safehouse clears that requirement.

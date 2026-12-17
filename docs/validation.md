@@ -76,7 +76,7 @@ Use Paseo 0.21, Safehouse 0.12.0, and a clean isolated daemon. Test with disposa
 4. Switch between supported providers and reload the agent. Check the provider, agent ID, and the same access decisions after each change.
 5. Try a refused switch and check that the provider and protected source receipt remain intact at return.
 6. Create with Safehouse explicitly Off and verify that the opening hook leaves the ordinary launch alone.
-7. Check that setup leaves provider configuration unchanged and that the opening hook refuses a generated legacy provider ID.
+7. Check that automatic setup leaves provider configuration unchanged and that the opening hook refuses a generated legacy provider ID.
 
 Run the route and switch tests in test/launch-wrap.test.ts and the macOS probes in test/sandbox.mac.test.ts.
 The receipt records which cases ran through the packaged Paseo runtime.
@@ -116,7 +116,7 @@ Use a disposable plugin copy and workspace when those paths otherwise overlap.
 1. Capture a conversation marker and the agent ID, provider, and routing choice.
 2. In the panel, keep an unsaved policy draft while saving daemon access On.
 3. Check the authority warning, stale-save rejection, and distinct saved/prepared states.
-4. Set up launch wrapping, then reload the same agent.
+4. Reload the same agent.
 5. Run the resolved installed Paseo CLI with `--version`, then `agent ls`.
    Include a renamed app, a user Applications directory, and a symlink launcher in discovery checks.
    Keep `.safehouse` free of daemon-home and app-bundle grants, with no existing `cli-client-id`.
@@ -133,21 +133,21 @@ Per-agent access and the native Paseo tools use one clean isolated daemon with `
 1. An agent created with `paseo run --label paseo-safehouse.paseo-access=daemon` reaches the daemon, lists the Paseo tools and calls `list_agents`.
 2. An agent created without the value is blocked, has no Paseo tools and completes a normal turn.
 3. Label and metadata changes followed by reload change no access record. A user MCP server stays available.
-4. With the workspace On, an agent without the value gets the tools. An agent created before **Set up launch wrapping** keeps `workspace`.
+4. With the workspace On, an agent without the value gets the tools. An agent without an access record, such as one created by an earlier version, keeps `workspace`.
 
 Subprocess checks do not establish the rendered panel or conversation experience.
 
 ## Installation guidance acceptance
 
 `test/availability.test.ts` covers missing, removed, restored, non-executable, incompatible, failing, and timed-out executables.
-It checks saved paths outside PATH and replacements that require provider refresh.
+It checks saved paths outside PATH, and that status reports a replacement as not configured until the next sandboxed launch adopts it.
 Repeated detection preserves protected record bytes and agent identity. Throwing mutation stubs reject unintended writes through Paseo.
 The host-only RPC works when workspace lookup is unavailable. Unsupported hosts remain distinct from policy errors and setup requirements.
 
 Use a disposable executable path on an isolated daemon for the rendered journey.
 Open the panel with one click on **Safehouse unavailable** before setup.
 Open the official instructions and read the daemon-Mac and PATH guidance.
-Restore the fixture executable, select **Check again**, then select **Set up launch wrapping**.
+Restore the fixture executable, select **Check again**, then start a sandboxed agent, which sets up launch wrapping.
 Remove and restore only the fixture path after setup. Keep unsaved edits and an existing agent throughout the exercise.
 Check saved choices, drafts, agent identity, provider, receipt, and process continuity after polling and retry.
 Check normal and compact layouts.

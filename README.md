@@ -22,9 +22,11 @@ Install Agent Safehouse on the daemon Mac with `brew install eugene1g/safehouse/
 The daemon must find `safehouse` through its PATH. A terminal can use a different PATH.
 
 In the **Safehouse** panel, select **Check again**.
-Then select **Set up launch wrapping**.
 Detection preserves saved choices, unsaved panel edits, and existing agents.
-If the executable moves, run setup again to update its saved path.
+
+The first sandboxed launch on a daemon sets up launch wrapping. It writes a launcher, a guard and provider profiles under the daemon's `safehouse/` directory.
+A later launch sets up again when the daemon port, the plugin path or the saved `safehouse` executable changes, or after a plugin update changes those files.
+A saved `safehouse` that still works is kept. If setup cannot complete, the launch is refused with the cause, and no agent starts without Safehouse.
 
 ## Use
 
@@ -72,7 +74,7 @@ The composer shows when wrapping is unavailable for a provider.
 
 To continue a session saved with a generated safehouse-prefixed provider ID, choose **Fork in a new tab** on a completed turn.
 Select the original Paseo provider and Safehouse **On** in the fork before sending. The fork starts a new session with the earlier chat attached.
-Existing wrapped sessions can reopen after you run setup.
+Existing wrapped sessions reopen through the current launcher.
 Paseo stops the daemon if a required Safehouse plugin fails. Intentionally disabling or removing Safehouse clears that requirement.
 
 ## Access limits
@@ -93,11 +95,10 @@ The daemon can operate other workspaces and agents and execute outside this sand
 Only allow access when you intend to give the agent that authority.
 
 1. Open the **Safehouse** panel.
-2. For an existing installation, select **Set up launch wrapping** once.
-3. Select **Allow Paseo daemon access**.
-4. Select **Save daemon access**.
-5. Reload the selected Safehouse agent.
-6. Ask the agent to run `paseo agent ls`.
+2. Select **Allow Paseo daemon access**.
+3. Select **Save daemon access**.
+4. Reload the selected Safehouse agent.
+5. Ask the agent to run `paseo agent ls`.
 
 The plugin supplies `PASEO_HOME` for the active daemon. The panel shows its path and an explicit `--home` diagnostic command.
 On discovers the daemon host’s installed Paseo CLI and grants read access to its containing app bundle.

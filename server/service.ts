@@ -337,51 +337,72 @@ export async function unavailableProviders(paseo: Paseo) {
     launchWrap ? [] : [[provider, "this Paseo provider cannot use a launch wrap"]]));
 }
 
-export async function setup(paseo: Paseo) {
-  macOnly();
-  const home = await canonicalDirectory(daemonHome());
+// The guard, launcher and provider profiles this version writes, at content-hashed paths. Runs no subprocess.
+async function renderInstallation(root: string, binary: string, source: string) {
+  const guardText = guardProfile([root], [source, binary, await fs.realpath(binary),
+    process.execPath, await fs.realpath(process.execPath)], []);
+  const guard = path.join(root, `guard-${hash(guardText).slice(0, 16)}.sb`);
+  const wrapText = renderWrapLauncher({ root, binary, guard,
+    features: [...new Set(Object.values(wrapGrants).flatMap(({ enable }) => enable?.length ? [enable.join(",")] : []))] });
+  const wrapLauncher = path.join(root, "launchers", `wrap-${hash(wrapText).slice(0, 16)}.sh`);
+  const files: [string, string][] = [[guard, guardText], [wrapLauncher, wrapText]];
+  const wrapProfiles: Record<string, string> = {};
+  const userHome = await canonicalDirectory(homedir());
+  for (const [id, grants] of Object.entries(wrapGrants)) {
+    const text = grantProfile(userHome, grants);
+    wrapProfiles[id] = path.join(root, `provider-${hash(id).slice(0, 8)}-${hash(text).slice(0, 16)}.sb`);
+    files.push([wrapProfiles[id], text]);
+  }
+  return { guard, wrapLauncher, wrapProfiles, files };
+}
+type Daemon = { home: string; port: number; source: string };
+// Current: this daemon's endpoint and plugin path, a working saved safehouse, and the files this version renders.
+async function currentInstallation(saved: Installation | null, details: Daemon) {
+  if (saved?.launchMode !== "hook" || !saved.wrapLauncher || saved.home !== details.home || saved.port !== details.port ||
+      saved.source !== details.source || !path.isAbsolute(saved.binary) || await findExecutable(saved.binary) !== saved.binary)
+    return false;
+  const rendered = await renderInstallation(path.join(details.home, "safehouse"), saved.binary, saved.source);
+  if (rendered.guard !== saved.guard || rendered.wrapLauncher !== saved.wrapLauncher ||
+      !isDeepStrictEqual(rendered.wrapProfiles, saved.wrapProfiles)) return false;
+  return (await Promise.all(rendered.files.map(([file]) => fs.access(file).then(() => true, () => false)))).every(Boolean);
+}
+// Automatic setup keeps a working saved safehouse and returns a record that became current while it waited.
+async function install(home: string, automatic: boolean) {
   const root = path.join(home, "safehouse");
   return serializeSetup(root, async () => {
     const { pluginRequired: _, ...details } = await daemonDetails(home);
-    const binary = await findExecutable("safehouse");
-    if (!binary) throw new Error("Install agent-safehouse on the daemon Mac before setup.");
+    const saved = automatic ? await installation() : null;
+    if (await currentInstallation(saved, details)) return saved!;
+    const binary = (saved && path.isAbsolute(saved.binary) ? await findExecutable(saved.binary) : null) ??
+      await findExecutable("safehouse");
+    if (!binary) throw new Error("agent-safehouse was not found on the daemon's PATH. Install it and relaunch the daemon.");
     const caps = await capabilities(binary);
-    const guardText = guardProfile([root], [details.source, binary, await fs.realpath(binary),
-      process.execPath, await fs.realpath(process.execPath)], []);
-    const guard = path.join(root, `guard-${hash(guardText).slice(0, 16)}.sb`);
-    await atomicWrite(guard, guardText);
-    const wrapText = renderWrapLauncher({ root, binary, guard,
-      features: [...new Set(Object.values(wrapGrants).flatMap(({ enable }) => enable?.length ? [enable.join(",")] : []))] });
-    const wrapLauncher = path.join(root, "launchers", `wrap-${hash(wrapText).slice(0, 16)}.sh`);
-    await atomicWrite(wrapLauncher, wrapText);
-    const wrapProfiles: Record<string, string> = {};
-    const userHome = await canonicalDirectory(homedir());
-    for (const [id, grants] of Object.entries(wrapGrants)) {
-      const text = grantProfile(userHome, grants);
-      const file = path.join(root, `provider-${hash(id).slice(0, 8)}-${hash(text).slice(0, 16)}.sb`);
-      await atomicWrite(file, text);
-      wrapProfiles[id] = file;
-    }
-    await atomicJson(path.join(root, "installation.json"), {
-      binary, ...caps, ...details, guard, launchMode: "hook", wrapLauncher, wrapProfiles,
-    } satisfies Installation);
-    return { providers: [...await launchWrapProviders(paseo)].filter(id => !legacyProvider(id)) };
+    const { files, ...rendered } = await renderInstallation(root, binary, details.source);
+    for (const [file, text] of files) await atomicWrite(file, text);
+    const record = { binary, ...caps, ...details, ...rendered, launchMode: "hook" } satisfies Installation;
+    await atomicJson(path.join(root, "installation.json"), record);
+    return record;
   });
+}
+export async function setup(paseo: Paseo) {
+  macOnly();
+  await install(await canonicalDirectory(daemonHome()), false);
+  return { providers: [...await launchWrapProviders(paseo)].filter(id => !legacyProvider(id)) };
 }
 
 const requiredPluginError = () => new Error(
   "Safehouse must be marked Required on this daemon. Use Settings → Plugins or run paseo plugin require paseo-safehouse.",
 );
+// Sets up launch wrapping when the record is not current. Nothing is written unless the plugin is Required.
 async function ready(requireActivePlugin = false) {
   macOnly();
   const details = await daemonDetails();
   if (requireActivePlugin && !details.pluginRequired) throw requiredPluginError();
   const saved = await installation();
-  if (saved?.launchMode !== "hook" || !saved.wrapLauncher)
-    throw new Error("SAFEHOUSE_SETUP_REQUIRED: Open Safehouse and select Set up launch wrapping.");
-  if (saved.home !== details.home || saved.port !== details.port || saved.source !== details.source)
-    throw new Error("The daemon endpoint or plugin path changed. Set up Safehouse launch wrapping again.");
-  return saved;
+  if (await currentInstallation(saved, details)) return saved!;
+  if (!details.pluginRequired) throw requiredPluginError();
+  try { return await install(details.home, true); }
+  catch (e) { throw new Error(`Safehouse could not set up launch wrapping: ${e instanceof Error ? e.message : String(e)}`); }
 }
 export async function preview(paseo: Paseo, cwd: string, raw: string) {
   const saved = await ready();
@@ -573,9 +594,8 @@ export async function status(paseo: Paseo, workspaceId: string) {
   const executable = await executableAvailability(saved);
   const details = await daemonDetails().catch(() => null);
   const pluginRequired = details?.pluginRequired === true;
-  const configured = saved?.launchMode === "hook" && executable.availability === "available" &&
-    executable.binary === saved.binary && pluginRequired &&
-    saved.home === details.home && saved.port === details.port && saved.source === details.source;
+  const configured = executable.availability === "available" && !!details && pluginRequired &&
+    await currentInstallation(saved, details).catch(() => false);
   const supported = process.platform === "darwin";
   const state: "unsupported" | "unavailable" | "setup" | "absent" | "invalid" | "ready" | "off" =
     !supported
@@ -588,9 +608,9 @@ export async function status(paseo: Paseo, workspaceId: string) {
           ? "off"
           : error
             ? "invalid"
-            : !configured
-              ? "setup"
-              : "ready";
+            : pluginRequired
+              ? "ready"
+              : "setup";
   const { entries } = await paseo.agents.list();
   // Agents on the launch-wrap route keep their own provider ID. A corrupt record still lists the agent.
   const wrapped = new Set<string>();

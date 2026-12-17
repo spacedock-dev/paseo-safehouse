@@ -12,7 +12,6 @@ import {
   routingRpc,
   daemonAccessRpc,
   protectSharedGitRpc,
-  setupRpc,
   previewRpc,
   saveRpc,
   reloadRpc,
@@ -46,7 +45,6 @@ export function SafehousePanel({
     [accessDirty, setAccessDirty] = useState(false),
     [accessRevision, setAccessRevision] = useState("");
   const getStatus = useRpc(statusRpc),
-    setup = useRpc(setupRpc),
     preview = useRpc(previewRpc),
     save = useRpc(saveRpc),
     reload = useRpc(reloadRpc);
@@ -223,9 +221,9 @@ export function SafehousePanel({
               <Text style={text}>Install or repair Agent Safehouse on the Mac that runs the Paseo daemon.</Text>
               <Text selectable style={muted}>{data.availabilityError}</Text>
               <Text selectable style={text}>brew install eugene1g/safehouse/agent-safehouse</Text>
-              <Text style={muted}>The daemon must find safehouse through its PATH. A terminal can use a different PATH. After changing the daemon's PATH, relaunch the daemon through its normal launcher so it receives the new environment. Then select Check again and Set up launch wrapping.</Text>
+              <Text style={muted}>The daemon must find safehouse through its PATH. A terminal can use a different PATH. After changing the daemon's PATH, relaunch the daemon through its normal launcher so it receives the new environment. Then select Check again.</Text>
               {button("Installation instructions", () => void action(async () => { await openExternalUrl(installationUrl); }))}
-            </> : !data.configured ? <Text style={muted}>Safehouse is available. Select Set up launch wrapping to configure its current executable path.</Text> : null}
+            </> : null}
             <Text style={muted}>Automatic Safehouse: {data.routingEnabled ? "On" : "Off"}. Detection keeps this saved choice and existing agents unchanged.</Text>
             {button(data.routingEnabled ? "Disable workspace default" : "Enable workspace default", () => void action(async () => {
               await setRouting({ workspaceId, enabled: !data.routingEnabled });
@@ -234,11 +232,6 @@ export function SafehousePanel({
               setMessage("Workspace default saved. Explicit draft choices and existing agents keep their settings.");
             }))}
             {button("Check again", () => void action(async () => {}))}
-            {button("Set up launch wrapping", () => void action(async () => {
-              await setup({});
-              setMessage("Safehouse launch wrapping is set up.");
-            }), data.availability !== "available")}
-            {data.availability === "available" ? <Text style={muted}>Set up launch wrapping uses the daemon's PATH. Keep safehouse on that PATH even if the saved executable still works.</Text> : null}
             {Object.entries(data.unavailable).map(([provider, reason]) => (
               <Text key={provider} selectable style={muted}>{provider}: {reason}</Text>
             ))}
@@ -284,7 +277,7 @@ export function SafehousePanel({
                 throw e;
               }
             }), !accessDirty || !data.daemonAccessRevision)}
-            <Text style={muted}>Set up launch wrapping once for an existing installation. Saving does not restart agents. Running processes and detached descendants keep their prepared access until replaced.</Text>
+            <Text style={muted}>Saving does not restart agents. Running processes and detached descendants keep their prepared access until replaced.</Text>
             <Text selectable style={muted}>With On, run paseo agent ls. Diagnostic: paseo agent ls --home {JSON.stringify(data.daemonHome)}</Text>
           </View>
           <Text style={muted}>
@@ -293,9 +286,7 @@ export function SafehousePanel({
               : data.policySource === null ? "Repair the workspace policy file before reviewing or saving access." : "The workspace .safehouse file supplies access."}
             {data.routingEnabled ? " Safehouse is on for new agents by default." : " Automatic routing is off."}
           </Text>
-          {!data.configured ? (
-            <Text style={text}>Set up launch wrapping to configure Safehouse on this daemon.</Text>
-          ) : (
+          {data.availability !== "available" || !data.pluginRequired ? null : (
             <>
               <Text style={muted}>
                 The workspace has read and write access. Additional grants
