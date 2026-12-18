@@ -325,9 +325,9 @@ export function SafehousePanel({
                           return (
                             <Pressable
                               key={feature}
-                              accessibilityRole="checkbox"
+                              accessibilityRole="button"
                               accessibilityLabel={feature}
-                              accessibilityState={{ checked: on }}
+                              accessibilityState={{ selected: on }}
                               onPress={() =>
                                 edit({
                                   ...draft,
@@ -337,7 +337,7 @@ export function SafehousePanel({
                               style={{ paddingVertical: 5, paddingHorizontal: 11, borderWidth: 1, borderRadius: radius.pill,
                                 borderColor: on ? colors.accent : colors.border, backgroundColor: on ? colors.accent : "transparent" }}
                             >
-                              <Text style={{ color: on ? colors.accentForeground : colors.foreground, fontSize: 13 }}>{on ? "✓ " : ""}{feature}</Text>
+                              <Text style={{ color: on ? colors.accentForeground : colors.foreground, fontSize: 13, fontWeight: "500" }}>{feature}</Text>
                             </Pressable>
                           );
                         })}
@@ -370,11 +370,11 @@ export function SafehousePanel({
                   />
                 )}
                 {dirty && data.revision !== revision
-                  ? note("The policy changed on disk. Your draft is kept. Review access again before you save.", "danger")
+                  ? note("The policy changed on disk. Your draft is kept. Review and apply again before you save.", "danger")
                   : null}
                 <View style={wrap}>
                   {button(
-                    "Review access",
+                    "Review and apply",
                     () =>
                       void action(async () => {
                         const candidate =
@@ -391,7 +391,7 @@ export function SafehousePanel({
                         const result = await preview({ workspaceId, raw: candidate });
                         setReviewed({ ...result, raw: candidate, revision: data.revision });
                       }),
-                    { disabled: data.policySource === null || source === null },
+                    { primary: !reviewed, disabled: data.policySource === null || source === null },
                   )}
                 </View>
                 {reviewed ? (

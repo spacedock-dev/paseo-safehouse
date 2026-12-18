@@ -291,6 +291,38 @@ test("real 0.15 compiler loads old/new SDK exports and keeps composer/header exc
       assert.ok(disclosures.length >= 3, "each section has its details");
       for (const disclosure of disclosures) assert.ok(!disclosure.props.defaultOpen, disclosure.props.accessibilityLabel);
       assert.doesNotMatch(full, /Set up launch wrapping/);
+      // Capability pills are simple toggle buttons with stable text, and Review and apply is primary before review.
+      const themeColors = { accent: "#0066ff", accentForeground: "#ffffff", border: "#cccccc", foreground: "#111111" };
+      const renderDefaults = (reviewed: unknown = null) => {
+        state[13] = reviewed;
+        stateIndex = 0;
+        return panel.Component({ workspaceId: "workspace", theme: { colors: themeColors }, layout: { compact: false } });
+      };
+      state = [false, false, "", { ...panelStatus, pluginRequired: true, policySource: "defaults", revision: "rev-1", features: ["docker", "ssh"] },
+        "", "", "", false, "", "rev-1", "defaults", false, { readOnly: [], readWrite: [], enable: [], profiles: [] }, null];
+      const beforeToggle = nodes(renderDefaults());
+      const dockerOff = beforeToggle.find((node) => node.props?.accessibilityLabel === "docker");
+      assert.equal(dockerOff?.props.accessibilityRole, "button");
+      assert.equal(JSON.stringify(dockerOff?.props.accessibilityState), '{"selected":false}');
+      assert.equal(dockerOff?.props.children?.props?.children, "docker");
+      assert.equal(dockerOff?.props.children?.props?.style?.fontWeight, "500");
+      const reviewBefore = beforeToggle.find((node) => node.props?.accessibilityLabel === "Review and apply");
+      assert.equal(reviewBefore?.props.accessibilityRole, "button");
+      assert.equal(reviewBefore?.props.style?.backgroundColor, themeColors.accent);
+      assert.equal(reviewBefore?.props.style?.borderColor, themeColors.accent);
+      dockerOff.props.onPress();
+      const afterToggle = nodes(renderDefaults());
+      const dockerOn = afterToggle.find((node) => node.props?.accessibilityLabel === "docker");
+      assert.equal(dockerOn?.props.accessibilityRole, "button");
+      assert.equal(JSON.stringify(dockerOn?.props.accessibilityState), '{"selected":true}');
+      assert.equal(dockerOn?.props.children?.props?.children, "docker");
+      assert.equal(dockerOn?.props.children?.props?.style?.fontWeight, "500");
+      assert.equal(dockerOn?.props.style?.backgroundColor, themeColors.accent);
+      const afterReview = nodes(renderDefaults({ revision: "rev-1", digest: "d", raw: "", readOnly: [], readWrite: [], enable: ["docker"], profiles: [] }));
+      const reviewAfter = afterReview.find((node) => node.props?.accessibilityLabel === "Review and apply");
+      const savePolicy = afterReview.find((node) => node.props?.accessibilityLabel === "Save policy");
+      assert.equal(reviewAfter?.props.style?.backgroundColor, "transparent");
+      assert.equal(savePolicy?.props.style?.backgroundColor, themeColors.accent);
     }
     if (mode === "rpc-failure") {
       rpcFails = false; intervals[0](); await new Promise(resolve => setImmediate(resolve));
