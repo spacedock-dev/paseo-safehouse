@@ -54,7 +54,7 @@ To change access:
 
 1. Open the **Safehouse** panel.
 2. Edit the policy or add access in the fields.
-3. Select **Review access**.
+3. Select **Review and apply**.
 4. Select **Save policy**.
 5. Reload an existing Safehouse agent to apply the saved policy.
 
