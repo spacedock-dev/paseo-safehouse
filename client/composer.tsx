@@ -25,13 +25,12 @@ export function supportsComposer(client: { addComposerItem?: unknown }, metadata
   return metadataSupported && typeof client.addComposerItem === "function" &&
     typeof composerSdk.useComposer === "function" && typeof composerUi.Select === "function";
 }
-export function draftChoice(composer: Composer, owned: readonly string[]): Choice | undefined {
-  if (owned.includes(composer.agent.provider ?? "")) return "on";
+export function draftChoice(composer: Composer): Choice | undefined {
   const value = composer.agent.metadata[launchMetadataKey];
   return value === true ? "on" : value === false ? "off" : undefined;
 }
-export function setDraftChoice(composer: Composer, owned: readonly string[], value: Choice) {
-  if (composer.context === "agent" || owned.includes(composer.agent.provider ?? ""))
+export function setDraftChoice(composer: Composer, value: Choice) {
+  if (composer.context === "agent")
     return Promise.reject(new Error("This agent's Safehouse provider is fixed."));
   return composer.setMetadata({ [launchMetadataKey]: value === "on" });
 }
@@ -59,11 +58,10 @@ export function SafehouseComposer({ theme, onReady, openDetails }: {
   const [planFailure, setPlanFailure] = useState<{ signature: string; message: string } | null>(null);
   const launchValue = composer.agent.metadata[launchMetadataKey];
   const provider = composer.agent.provider ?? "";
-  const owned = availability?.ownedProviderIds ?? [];
   const unavailableReasons = availability?.unavailable ?? {};
   const reason = composer.context !== "agent" && Object.hasOwn(unavailableReasons, provider) ? unavailableReasons[provider] : undefined;
   const plan = composer.context === "agent" || !availability ? null
-    : draftPlan({ provider: composer.agent.provider, metadata: composer.agent.metadata, owned, unavailable: unavailableReasons });
+    : draftPlan({ provider: composer.agent.provider, metadata: composer.agent.metadata, unavailable: unavailableReasons });
   // One attempt per plan: a rejected write is not retried until the provider, launch value or reason changes.
   const planSignature = plan ? JSON.stringify([composer.context, provider, launchValue, composer.agent.metadata[launchUnavailableKey] ?? null, reason ?? null]) : "";
   useLayoutEffect(() => {
@@ -117,9 +115,8 @@ export function SafehouseComposer({ theme, onReady, openDetails }: {
       <ui.Icon name="Lock" size={16} color={theme.colors.foregroundMuted} />
     </Pressable>;
   }
-  const fixed = owned.includes(provider);
   // With a reason, only an Off that is already written is shown; On cannot be chosen.
-  const choice = typeof launchValue === "boolean" && !(reason && launchValue) ? draftChoice(composer, owned) : undefined;
+  const choice = typeof launchValue === "boolean" && !(reason && launchValue) ? draftChoice(composer) : undefined;
   const failure = initializationError || (planSignature && planFailure?.signature === planSignature ? planFailure.message : "");
   const reasonTitle = reason ? `Safehouse unavailable for ${provider} · ${reason}` : "";
   const unavailable = availability && availability.availability !== "available";
@@ -127,12 +124,12 @@ export function SafehouseComposer({ theme, onReady, openDetails }: {
   // A fragment, not a wrapper view: the host lays out each node, so the toolbar item stays as narrow as the
   // control and a sheet row gets the full width, where a long title truncates and the value stays visible.
   return <>
-    {choice ? <Select title={reasonTitle || (fixed ? "Safehouse On · explicit provider" : "Safehouse")} icon="Lock"
-      value={choice} disabled={!availability || fixed || !!reason}
+    {choice ? <Select title={reasonTitle || "Safehouse"} icon="Lock"
+      value={choice} disabled={!availability || !!reason}
       options={[
         { value: "on", label: "On", description: reason ? `Unavailable: ${reason}` : "Run this new agent inside Safehouse." },
         { value: "off", label: "Off", description: `Run this new agent without Safehouse.${reasonTitle ? ` ${reasonTitle}.` : ""}` },
-      ]} onValueChange={({ value }) => setDraftChoice(composer, owned, value)} /> :
+      ]} onValueChange={({ value }) => setDraftChoice(composer, value)} /> :
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text style={muted}>{failure ? `Safehouse choice failed: ${failure}` : "Safehouse checking"}</Text>
         {initializationError ? <Pressable accessibilityRole="button" onPress={() => setRetry(retry + 1)}>

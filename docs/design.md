@@ -138,7 +138,7 @@ When a sandboxed agent switches providers, Safehouse checks the original workspa
 It prepares a separate target receipt. Paseo commits the selected provider after it opens the target.
 Earlier protected routes remain available for opens of their original provider.
 
-Existing wrapped agents keep their protected routes after setup. Older agents saved with a generated safehouse-prefixed provider must start a new session with the original provider.
+Existing wrapped agents keep their protected routes after setup. Safehouse 0.7.0 refuses creation and open of leftover `safehouse-*` providers from 0.5 and directs users to remove those entries from `agents.providers` and fork completed turns onto the original provider with Safehouse On. Any receipt without a wrap route fails closed on open.
 Paseo's provider discovery, terminal hooks, and host services run outside this session wrap.
 
 ### Policy snapshots

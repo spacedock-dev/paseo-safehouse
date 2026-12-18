@@ -76,7 +76,7 @@ Use Paseo 0.21, Safehouse 0.12.0, and a clean isolated daemon. Test with disposa
 4. Switch between supported providers and reload the agent. Check the provider, agent ID, and the same access decisions after each change.
 5. Try a refused switch and check that the provider and protected source receipt remain intact at return.
 6. Create with Safehouse explicitly Off and verify that the opening hook leaves the ordinary launch alone.
-7. Check that automatic setup leaves provider configuration unchanged and that the opening hook refuses a generated legacy provider ID.
+7. Check that automatic setup leaves provider configuration unchanged, that leftover `safehouse-*` entries from 0.5 are flagged in the composer and refused on create and open with removal and fork guidance, and that a receipt without a wrap route fails closed on open.
 
 Run the route and switch tests in test/launch-wrap.test.ts and the macOS probes in test/sandbox.mac.test.ts.
 The receipt records which cases ran through the packaged Paseo runtime.
@@ -170,7 +170,7 @@ Open a prepared session's indicator while another workspace has focus. Check the
 Check ordinary sessions have no sandbox-on indicator and changed, unknown, and unavailable details remain available.
 
 Run the existing compiler-backed composer test with `PASEO_RUNTIME_MODULES`, plus typecheck and the full test suite.
-The composer test covers explicit initialization, false preservation, reset, rejection, cleanup, fixed providers, and old/mixed-host registration.
+The composer test covers explicit initialization, false preservation, reset, rejection, cleanup, unavailable providers, and old/mixed-host registration.
 Launch and policy tests preserve absent-metadata fallback and existing session identity.
 Record mounted observations separately from offline test results. Independent validation must reproduce the mounted candidate behavior.
 
