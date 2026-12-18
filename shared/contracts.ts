@@ -10,7 +10,6 @@ export const availabilityRpc = defineRpc({
   input: z.object({}),
   output: availabilitySchema.extend({
     composerMetadataSupported: z.boolean(),
-    ownedProviderIds: z.array(z.string()),
     // Providers that creation of an On draft refuses, with the reason.
     unavailable: z.record(z.string(), z.string()),
   }),
@@ -132,11 +131,11 @@ export function launchChoice(metadata?: Record<string, unknown>): boolean | unde
 // The server ignores it; a user's own Off never carries it.
 export const launchUnavailableKey = "paseo-safehouse.launch-unavailable";
 /** The metadata patch that keeps a draft's choice consistent with the provider reasons, or null for none. */
-export function draftPlan({ provider, metadata, owned, unavailable }: {
-  provider: string | null; metadata: Readonly<Record<string, unknown>>; owned: readonly string[]; unavailable: Record<string, string>;
+export function draftPlan({ provider, metadata, unavailable }: {
+  provider: string | null; metadata: Readonly<Record<string, unknown>>; unavailable: Record<string, string>;
 }): Record<string, boolean | string | null> | null {
   const id = provider ?? "", launch = metadata[launchMetadataKey], marked = Object.hasOwn(metadata, launchUnavailableKey);
-  if (owned.includes(id) || typeof launch !== "boolean") return null;
+  if (typeof launch !== "boolean") return null;
   if (id && Object.hasOwn(unavailable, id)) {
     if (launch) return { [launchMetadataKey]: false, [launchUnavailableKey]: id };
     return marked && metadata[launchUnavailableKey] !== id ? { [launchUnavailableKey]: id } : null;

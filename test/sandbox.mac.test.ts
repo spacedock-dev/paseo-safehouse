@@ -495,7 +495,6 @@ test("hook-wrapped Claude and Antigravity pass Paseo's identity variables and ke
       snapshot: async () => ({ entries: ["claude", "antigravity"].map(provider => ({ provider, launchWrap: true })) }) },
     config: { get: async () => ({ config: { providers } }), patch: async (patch: any) => Object.assign(providers, patch.providers) },
   } as unknown as Parameters<typeof setup>[0];
-  await setup(paseo);
   await fs.writeFile(path.join(base, ".safehouse"), "");
   // Names that must stay out. Values are fixtures, not credentials.
   const decoys = { PASEO_HOST: "127.0.0.1:1", PASEO_URL: "http://127.0.0.1:1", PASEO_SOCKET: "/tmp/decoy.sock", PASEO_TOKEN: "decoy",

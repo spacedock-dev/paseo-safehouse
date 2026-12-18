@@ -461,12 +461,14 @@ test(
       (await prepareOpening(opening(workspaces[1], "agent-1"), paseo)).provider,
       "pi",
     );
+    // A removed record is set up again by the next sandboxed launch; status reports Safehouse On meanwhile.
     await fs.rm(path.join(root, "installation.json"));
-    assert.equal((await status(paseo, workspaces[0])).state, "setup");
-    assert.equal((await status(paseo, workspaces[0])).policySource, "defaults");
-    await assert.rejects(routeCreation(ordinary, noHeader), /SAFEHOUSE_SETUP_REQUIRED/);
+    const unset = await status(paseo, workspaces[0]);
+    assert.deepEqual([unset.state, unset.configured, unset.policySource], ["ready", false, "defaults"]);
+    assert.equal((await routeCreation(ordinary, noHeader)).config.provider, "pi");
+    assert.equal((await status(paseo, workspaces[0])).configured, true);
     await setWorkspaceRouting(paseo, workspaces[0], true);
-    assert.equal((await status(paseo, workspaces[0])).state, "setup");
+    assert.equal((await status(paseo, workspaces[0])).state, "ready");
     assert.equal((await status(paseo, workspaces[0])).routingEnabled, true);
     await setWorkspaceRouting(paseo, workspaces[0], false);
     assert.equal(await routeCreation(ordinary, noHeader), ordinary);
